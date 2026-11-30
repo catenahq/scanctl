@@ -96,7 +96,7 @@ jobs:
       run: ${{ steps.tree.outputs.run }}
     steps:
       - id: tree
-        uses: catenahq/contracts/.github/actions/same-tree@b1a900783044f4453a2c7af1289501da0c086590 # main
+        uses: catenahq/contracts/.github/actions/same-tree@ede5b1277e10a673fd5ff7791e4abfd20dbd3738 # main
         with:
           siblings: catenahq/scanctl
 
