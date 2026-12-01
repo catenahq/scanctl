@@ -49,13 +49,13 @@ module with the go/types it was built with, and runs under that toolchain, so it
 grades that toolchain's standard library even when the runner sets
 `GOTOOLCHAIN=local`; the Python tools (semgrep, guarddog) are installed with
 `uv tool install`. **Runner prerequisites:** `go` and `uv` on `PATH` (the
-reusable workflow sets both up).
+shared workflow's `scan` job sets both up).
 
 zizmor runs in **block** mode with a bundled policy ([`internal/runner/zizmor-policy.yml`](internal/runner/zizmor-policy.yml),
 passed via `--config`): first-party `catenahq/*` actions may be ref-pinned, every
-third-party `uses:` must be hash-pinned. This lets the reusable security workflow
-stay at `@main` (auto-updating, guarded by branch protection on the scanctl repo
-rather than a per-caller digest pin) while still gating on unpinned third-party
+third-party `uses:` must be hash-pinned. This lets the shared workflow
+stay ref-pinned (guarded by branch protection on the contracts repo
+rather than a digest pin) while still gating on unpinned third-party
 actions and every other high-severity workflow finding. The policy's second
 rule ignores the `dangerous-triggers` audit for a file named `ci-control.yml`
 alone (the caller of the shared control workflow, whose `pull_request_target`
@@ -79,7 +79,7 @@ from the rollout).
 
 The license scan is a second trivy pass under its own `trivy-license` driver
 (report-mode by design: copyleft/unknown licenses are advisory and must not
-inherit the fs scan's blocking gate). The reusable workflow also emits a syft
+inherit the fs scan's blocking gate). The shared workflow also emits a syft
 CycloneDX SBOM (`sbom.cdx.json`) and uploads it as an artifact -- together these
 fold in the old standalone `licenses-sbom` workflow.
 
@@ -93,7 +93,7 @@ Public module, so this needs nothing beyond `go` on `PATH` -- no `GOPRIVATE`,
 no auth. Installs to `$(go env GOPATH)/bin`; put that on `PATH` (or invoke it
 as `"$(go env GOPATH)/bin/scanctl"`, since a runner's own `PATH` isn't
 guaranteed to include it). Pin `@vX.Y.Z` or a commit for a reproducible
-one-off run. The reusable workflow installs the scanctl branch named like the
+one-off run. The shared workflow installs the scanctl branch named like the
 caller's when there is one, else its `scanctl-version` input (see "In CI").
 
 ## Usage
@@ -160,7 +160,7 @@ that has a fixed version fails it. That is where a CVE published against an
 image nobody touched surfaces. An image finding with no fixed version, such as
 a placeholder key trivy finds in an image, is reported without gating. A CVE no
 image tag ships the fix for yet is accepted, for a while, in the committed
-baseline. Every caller, the reusable workflow or an inline `scanctl run`, gets
+baseline. Every caller, the shared workflow or an inline `scanctl run`, gets
 the same behaviour.
 
 A dependency vulnerability in an image is matched across the two scans by
@@ -176,7 +176,7 @@ in it is marked suppressed (`kind: external`) in the merged SARIF -- the gate
 skips it, and it stays in the SARIF for audit. An entry the scan no longer
 produces fails the run and is listed under "Stale baseline entries": it would
 accept the finding again if it came back, so it is removed instead. A missing
-baseline file is a no-op. The reusable workflow exposes it as the `baseline`
+baseline file is a no-op. The shared workflow exposes it as the `baseline`
 input, defaulting to `.scanctl/baseline.sarif`.
 
 An entry may carry an `acceptedUntil` date (`YYYY-MM-DD`) in its properties.
@@ -205,7 +205,7 @@ run fails on; an alert someone else dismissed is left alone. Requires
 `GITHUB_REPOSITORY` + `GH_TOKEN`/`GITHUB_TOKEN` (both already present in
 Actions); a no-op outside that environment, and always skipped on
 `pull_request` events -- a feature-branch run is never the source of truth for
-what the org has accepted repo-wide. The reusable workflow enables it by
+what the org has accepted repo-wide. The shared workflow enables it by
 default (`dismiss-baseline: true`) whenever `baseline` is set.
 
 #### Seeding or regenerating a baseline
@@ -351,18 +351,8 @@ owns a database lifecycle scanctl deliberately does not embed:
 
 ### In CI
 
-Call the reusable workflow ([`.github/workflows/github-reusable.yml`](.github/workflows/github-reusable.yml)):
-
-```yaml
-jobs:
-  security:
-    uses: catenahq/scanctl/.github/workflows/github-reusable.yml@main
-    permissions:
-      actions: read            # the same-tree lookup of earlier runs
-      contents: read
-      security-events: write   # code-scanning upload (public / GHAS repos)
-      pull-requests: write     # sticky findings comment (private-repo parity)
-```
+The `scan` job of the shared workflow (`catenahq/contracts/.github/workflows/pr.yml`) runs scanctl; a repo
+enables it with a `scan:` block in `.github/checks.yml`, as this repo does.
 
 The SARIF scanctl writes holds one run per tool and code-scanning category:
 the fs scan and the own images are one trivy run, and every third-party image
@@ -376,7 +366,7 @@ quality, Code scanning, Tool status, Trivy, `images`, Delete configuration).
 
 Code scanning refuses a file holding two runs of one tool and category, or
 more than 20 runs, so `--upload-dir` writes the upload set as a directory of
-SARIF files, each holding at most 20 runs, which is what the reusable workflow
+SARIF files, each holding at most 20 runs, which is what the shared workflow
 passes to `upload-sarif`. An analysis closes every alert of its tool and
 category it does not report and leaves the other categories' alerts as they
 were, so scanctl writes no run for a category one of its scans did not
@@ -454,7 +444,7 @@ warning, never failing the scan.
   passes run offline).
 - `full`: also runs resale-restricted tools (`fullOnly`, currently `semgrep`
   with its registry packs), for personal use or a client-operates-their-own-box
-  engagement. Catena's own repos run `full` (via `-profile full` in the reusable
+  engagement. Catena's own repos run `full` (via `-profile full` in the shared
   workflow, or `profile: full` in `scanctl.yml`).
 
 ## Dependency policy (Renovate preset)
