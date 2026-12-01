@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // pyToolPython is the interpreter uv installs Python-based tools under. Pinned
@@ -101,6 +102,25 @@ func download(ctx context.Context, src, dir string) (string, string, error) {
 	return f.Name(), sum, nil
 }
 
+// retryDelay is the wait before a failed release download is tried again.
+var retryDelay = 2 * time.Second
+
+// downloadRetried is download tried once more after retryDelay when it fails:
+// GitHub's release downloads answer now and then with an error status that the
+// next request does not get.
+func downloadRetried(ctx context.Context, src, dir string) (string, string, error) {
+	tmp, sum, err := download(ctx, src, dir)
+	if err == nil {
+		return tmp, sum, nil
+	}
+	select {
+	case <-ctx.Done():
+		return "", "", err
+	case <-time.After(retryDelay):
+	}
+	return download(ctx, src, dir)
+}
+
 // fileSHA256 returns the hex sha256 of the file at p.
 func fileSHA256(p string) (string, error) {
 	f, err := os.Open(p) // #nosec G304 -- p is under our own cache root
@@ -120,7 +140,8 @@ func fileSHA256(p string) (string, error) {
 // call and must match the sha256 tools.lock pins for it. A file that is absent
 // or does not match is downloaded afresh into a temporary file, which replaces
 // it by rename once its hash matches, so a running scanner never sees a partial
-// file. A second mismatch is an error and leaves no file at the destination.
+// file. A second mismatch is an error and leaves no file at the destination. A
+// download that fails is tried once more (downloadRetried).
 func releaseFile(ctx context.Context, tool string, e LockEntry, name string) (string, error) {
 	if e.Repo == "" {
 		return "", fmt.Errorf("%s: tools.lock pins no repo", tool)
@@ -142,7 +163,7 @@ func releaseFile(ctx context.Context, tool string, e LockEntry, name string) (st
 		downloads = 1
 	}
 	for i := 0; i < downloads; i++ {
-		tmp, sum, err := download(ctx, releaseURL(e.Repo, key), filepath.Dir(dest))
+		tmp, sum, err := downloadRetried(ctx, releaseURL(e.Repo, key), filepath.Dir(dest))
 		if err != nil {
 			return "", err
 		}
