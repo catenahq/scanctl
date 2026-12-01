@@ -116,8 +116,8 @@ the scan of the merge-base's images prints its own, each step starting `base `.
 
 Exit code is non-zero when a tool in `block` mode produces a finding at or above
 the configured gate floor, or when a `block`-mode scan produces no report at all
-(unpinned, fetch failed, or exited non-zero without one; an image scan is
-retried once first). Zero findings from a scanner that never ran is not a pass:
+(unpinned, fetch failed, or exited non-zero without one; a release download
+and an image scan are each retried once first). Zero findings from a scanner that never ran is not a pass:
 the summary lists those scans under "Scanners that did not run", and the run
 carries on so the other scanners' findings still reach the report.
 

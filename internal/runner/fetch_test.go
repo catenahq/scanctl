@@ -52,6 +52,7 @@ func tarGz(t *testing.T, name, body string) string {
 type fakeDownloads struct {
 	auth      string // Authorization header of the last download
 	downloads int
+	failures  int // requests for a held file answered 502 before it is served
 }
 
 // serveDownloads points the runner at a fake GitHub holding the files in files
@@ -67,14 +68,19 @@ func serveDownloads(t *testing.T, files map[string]string) *fakeDownloads {
 			http.NotFound(w, r)
 			return
 		}
+		if fd.failures > 0 {
+			fd.failures--
+			http.Error(w, "unavailable", http.StatusBadGateway)
+			return
+		}
 		fd.downloads++
 		fd.auth = r.Header.Get("Authorization")
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	savedURL, savedOS, savedArch := githubDownload, hostOS, hostArch
-	githubDownload, hostOS, hostArch = srv.URL, "linux", "amd64"
-	t.Cleanup(func() { githubDownload, hostOS, hostArch = savedURL, savedOS, savedArch })
+	savedURL, savedOS, savedArch, savedDelay := githubDownload, hostOS, hostArch, retryDelay
+	githubDownload, hostOS, hostArch, retryDelay = srv.URL, "linux", "amd64", 0
+	t.Cleanup(func() { githubDownload, hostOS, hostArch, retryDelay = savedURL, savedOS, savedArch, savedDelay })
 	t.Setenv("SCANCTL_CACHE", t.TempDir())
 	t.Setenv("GH_TOKEN", "tok")
 	t.Setenv("GITHUB_TOKEN", "tok")
@@ -184,6 +190,31 @@ func TestAFileTheReleaseDoesNotHoldIsAnErrorNamingTheURL(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "/o/r/releases/download/v1.0.0/scan: status 404") {
 		t.Fatalf("error = %v, want the download URL and its status", err)
 	}
+}
+
+func TestAFailedDownloadIsTriedOnceMore(t *testing.T) {
+	files := map[string]string{"scan": "binary"}
+	fd := serveDownloads(t, files)
+	fd.failures = 1
+
+	got, err := releaseFile(context.Background(), "scan", entryFor(files), "scan")
+	if err != nil {
+		t.Fatalf("a download that failed once was not tried again: %v", err)
+	}
+	if fd.downloads != 1 || got != filepath.Join(cacheRoot(), "scan-1.0.0", "scan") {
+		t.Errorf("releaseFile = %q after %d download(s), want the cached file after one", got, fd.downloads)
+	}
+}
+
+func TestADownloadThatFailsTwiceIsAnErrorAndLeavesNoFile(t *testing.T) {
+	fd := serveDownloads(t, map[string]string{"scan": "binary"})
+	fd.failures = 2
+
+	_, err := releaseFile(context.Background(), "scan", entryFor(map[string]string{"scan": "binary"}), "scan")
+	if err == nil || !strings.Contains(err.Error(), "status 502") {
+		t.Fatalf("error = %v, want the second failure's status", err)
+	}
+	requireOnlyFiles(t, filepath.Join(cacheRoot(), "scan-1.0.0"))
 }
 
 func TestAPinWithoutARepoIsAnError(t *testing.T) {
