@@ -203,6 +203,12 @@ func TestWithSkipsInjectsPerToolDirExcludes(t *testing.T) {
 			want: []string{"scan", "--config", "p/owasp-top-ten",
 				"--exclude", "node_modules", "--exclude", ".venv", "/root"},
 		},
+		{
+			name: "osv-scanner",
+			in:   []string{"scan", "source", "--recursive", "/root"},
+			want: []string{"scan", "source", "--recursive",
+				"--x-exclude", "node_modules", "--x-exclude", ".venv", "/root"},
+		},
 	}
 	for _, c := range cases {
 		got := withSkips(c.name, c.in, ignore)
@@ -218,8 +224,8 @@ func TestWithSkipsInjectsPerToolDirExcludes(t *testing.T) {
 
 	// A tool with no dir-exclude flag is passed through unchanged.
 	in := []string{"scan", "source", "/root"}
-	if got := withSkips("osv-scanner", in, ignore); len(got) != len(in) {
-		t.Errorf("osv-scanner should be unchanged, got %v", got)
+	if got := withSkips("govulncheck", in, ignore); len(got) != len(in) {
+		t.Errorf("govulncheck should be unchanged, got %v", got)
 	}
 	// No ignore globs -> no change.
 	if got := withSkips("trivy", in, nil); len(got) != len(in) {
