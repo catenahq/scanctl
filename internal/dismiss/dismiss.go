@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -186,8 +187,13 @@ func matchKey(tool, ruleID, path string, line int) string {
 }
 
 func (c Client) listAlerts(ctx context.Context, state string) ([]alert, error) {
-	var all []alert
-	url := fmt.Sprintf("%s/repos/%s/%s/code-scanning/alerts?state=%s&per_page=100", c.BaseURL, c.Owner, c.Repo, state)
+	return listPages[alert](ctx, c, fmt.Sprintf("%s/repos/%s/%s/code-scanning/alerts?state=%s&per_page=100", c.BaseURL, c.Owner, c.Repo, state))
+}
+
+// listPages reads every page of the JSON array at url. Any failure is an
+// error, never a shorter list: a caller must not read it as "none".
+func listPages[T any](ctx context.Context, c Client, url string) ([]T, error) {
+	var all []T
 	for url != "" {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
@@ -203,7 +209,7 @@ func (c Client) listAlerts(ctx context.Context, state string) ([]alert, error) {
 			resp.Body.Close()
 			return nil, fmt.Errorf("status %d: %s", resp.StatusCode, snippet)
 		}
-		var page []alert
+		var page []T
 		err = json.NewDecoder(resp.Body).Decode(&page)
 		next := nextLink(resp.Header.Get("Link"))
 		resp.Body.Close()
@@ -253,6 +259,66 @@ func (c Client) setAlert(ctx context.Context, number int, fields map[string]any)
 	}
 	c.authorize(req)
 	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("status %d: %s", resp.StatusCode, snippet)
+	}
+	return nil
+}
+
+type analysis struct {
+	ID       int    `json:"id"`
+	Category string `json:"category"`
+}
+
+// PruneImageCategories deletes the code-scanning analyses of every trivy-image
+// category that names no pinned image, so the alerts and the configuration of
+// an image that stopped being pinned go. pinned holds the category of every
+// current pin (sarif.ImageCategory); one of them is never touched, whether or
+// not its scan ran. A category outside the image prefix is left alone. A
+// failed listing is an error and deletes nothing. Returns the sorted
+// categories removed; on a failed delete, the ones removed before it.
+func (c Client) PruneImageCategories(ctx context.Context, pinned map[string]bool) ([]string, error) {
+	list, err := listPages[analysis](ctx, c, fmt.Sprintf("%s/repos/%s/%s/code-scanning/analyses?tool_name=%s&per_page=100",
+		c.BaseURL, c.Owner, c.Repo, sarif.ImageTool))
+	if err != nil {
+		return nil, fmt.Errorf("prune: list analyses: %w", err)
+	}
+	stale := map[string][]int{}
+	for _, a := range list {
+		if sarif.IsImageCategory(a.Category) && !pinned[a.Category] {
+			stale[a.Category] = append(stale[a.Category], a.ID)
+		}
+	}
+	cats := make([]string, 0, len(stale))
+	for cat := range stale {
+		cats = append(cats, cat)
+	}
+	sort.Strings(cats)
+	var removed []string
+	for _, cat := range cats {
+		for _, id := range stale[cat] {
+			if err := c.deleteAnalysis(ctx, id); err != nil {
+				return removed, fmt.Errorf("prune: category %s: analysis %d: %w", cat, id, err)
+			}
+		}
+		removed = append(removed, cat)
+	}
+	return removed, nil
+}
+
+func (c Client) deleteAnalysis(ctx context.Context, id int) error {
+	url := fmt.Sprintf("%s/repos/%s/%s/code-scanning/analyses/%d?confirm_delete=true", c.BaseURL, c.Owner, c.Repo, id)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, url, nil)
+	if err != nil {
+		return err
+	}
+	c.authorize(req)
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
 		return err

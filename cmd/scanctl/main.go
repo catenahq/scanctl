@@ -98,6 +98,13 @@ run flags:
                    "external" suppressions itself). Requires GITHUB_REPOSITORY +
                    GH_TOKEN/GITHUB_TOKEN (set by Actions); a no-op elsewhere.
                    Ignored unless -baseline is also set.
+  -prune-image-categories
+                   delete the code-scanning analyses of a trivy-image category
+                   that no current images: or image_pins: entry names, so the
+                   alerts of an image that stopped being pinned go. Names the
+                   categories removed. Requires GITHUB_REPOSITORY +
+                   GH_TOKEN/GITHUB_TOKEN with security-events: write; skipped
+                   with a warning on a pull request or without them.
   -baseline-ref string
                    git ref (e.g. origin/main); the images pinned at the
                    merge-base of HEAD and it are scanned too, and only the
@@ -131,6 +138,7 @@ func runCmd(args []string) int {
 	noGate := fs.Bool("no-gate", false, "")
 	baselinePath := fs.String("baseline", "", "")
 	dismissBaseline := fs.Bool("dismiss-baseline", false, "")
+	pruneImages := fs.Bool("prune-image-categories", false, "")
 	baselineRef := fs.String("baseline-ref", "", "")
 	var imports, ownImages multiFlag
 	fs.Var(&imports, "import", "")
@@ -166,6 +174,7 @@ func runCmd(args []string) int {
 	// what the change touches is what lets the image pins be narrowed to it,
 	// and both sides of the diff have to be narrowed the same way or the
 	// baseline stops lining up with the report it is suppressing against.
+	allPins := cfg
 	baseRef := resolveBaseRef(context.Background(), root, *baselineRef)
 	baseSha := ""
 	pinsScoped := false
@@ -196,6 +205,10 @@ func runCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
 	printTimings("", out.Timings)
+
+	if *pruneImages {
+		pruneImageCategories(context.Background(), allPins, root)
+	}
 
 	// Fold in externally-produced SARIF (e.g. a CodeQL job's output) before
 	// the report, gate, and uploads so everything sees one merged view.
@@ -327,6 +340,46 @@ func runCmd(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// pruneImageCategories deletes the code-scanning analyses of every image
+// category no current pin names. cfg is the whole config, not the one narrowed
+// to what a change touched: a pin left out of a narrowed run is still pinned.
+// A pull request run is not the source of truth for what the org accepted, and
+// a pin that does not resolve or an API failure leaves the pinned set unknown,
+// so each skips with a warning and deletes nothing.
+func pruneImageCategories(ctx context.Context, cfg config.Config, root string) {
+	if os.Getenv("GITHUB_EVENT_NAME") == "pull_request" {
+		fmt.Fprintln(os.Stderr, "warning: prune-image-categories: skipped on a pull request")
+		return
+	}
+	gh, ok := dismiss.FromEnv()
+	if !ok {
+		fmt.Fprintln(os.Stderr, "warning: prune-image-categories: skipped, GITHUB_REPOSITORY and GH_TOKEN/GITHUB_TOKEN are not both set")
+		return
+	}
+	refs := append([]string{}, cfg.Images...)
+	for _, pin := range cfg.ImagePins {
+		found, err := runner.ResolveImagePin(pin, root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "warning: prune-image-categories: skipped:", err)
+			return
+		}
+		refs = append(refs, found...)
+	}
+	pinned := map[string]bool{}
+	for _, ref := range refs {
+		pinned[sarif.ImageCategory(ref)] = true
+	}
+	removed, err := gh.PruneImageCategories(ctx, pinned)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning: prune-image-categories:", err)
+	}
+	if len(removed) > 0 {
+		fmt.Printf("prune-image-categories: removed %d category(ies): %s\n", len(removed), strings.Join(removed, ", "))
+	} else if err == nil {
+		fmt.Println("prune-image-categories: removed 0 categories")
+	}
 }
 
 // printTimings writes one "timing: <step> <seconds>s" line per step on stderr,
