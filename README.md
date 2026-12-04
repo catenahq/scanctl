@@ -5,7 +5,7 @@ that match a repo's contents, and merges their output into a single SARIF report
 plus a markdown summary. v1 is serverless: no dashboard, no database.
 
 > Working name. Brand-neutral on purpose so it can be installed on client infra
-> or sold. See "Licensing & resale" below.
+> or built into a product. See "Licensing & resale" below.
 
 ## What it runs
 
@@ -492,11 +492,12 @@ tool that emits SARIF needs only a registry entry; a JSON-only tool supplies a
 
 ## Licensing & resale
 
-scanctl's own code is fair-code under the Sustainable Use model (see
-[LICENSE.md](LICENSE.md)): free to run for your own purposes or on a client's
-infra as part of a service you perform, but not to resell or offer as a managed
-service. The bundled scanners keep their own licenses and are invoked as
-separate processes (mere aggregation), which keeps that boundary clean.
-Resale-clean by construction: the `sellable` profile uses no Semgrep registry
-rules (the `full` profile, used internally, does). Both profiles let osv-scanner
+scanctl's own code is licensed under the Apache License 2.0 (see
+[LICENSE](LICENSE)): free to use, modify, redistribute, sell and run as a
+hosted service. The bundled scanners keep their own licenses and are invoked as
+separate processes (mere aggregation), so their terms never reach scanctl's
+code. Resale-clean by construction: the `sellable` profile uses no Semgrep
+registry rules, whose terms restrict their use in a product or hosted service
+offered to others (the `full`
+profile, used internally, does). Both profiles let osv-scanner
 ask Google's deps.dev API for a Maven pom's dependency versions (see Profiles).
