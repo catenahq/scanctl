@@ -228,9 +228,10 @@ func runTool(ctx context.Context, td toolDef, bin, root string, det detect.Resul
 // semgrep traverse the filesystem independently and would otherwise flag a
 // Dockerfile shipped inside node_modules or a test .go file inside a vendored
 // collection. gitleaks takes no flag: its --config is swapped for one that
-// extends it with a path allowlist. Tools without a dir-exclude flag
-// (osv-scanner reads lockfiles, govulncheck reasons over Go packages, zizmor
-// audits a single workflow dir) are passed through unchanged.
+// extends it with a path allowlist. osv-scanner takes --x-exclude, which
+// matches a directory name. Tools without a dir-exclude flag (govulncheck
+// reasons over Go packages, zizmor audits a single workflow dir) are passed
+// through unchanged.
 //
 // Each skip flag is inserted immediately before the final positional argument
 // (the scan target / `./...`), which is the correct slot for all three tools.
@@ -261,6 +262,10 @@ func withSkips(name string, args, ignore []string) []string {
 	case "semgrep":
 		for _, d := range ignore {
 			skip = append(skip, "--exclude", d)
+		}
+	case "osv-scanner":
+		for _, d := range ignore {
+			skip = append(skip, "--x-exclude", d)
 		}
 	default:
 		return args
