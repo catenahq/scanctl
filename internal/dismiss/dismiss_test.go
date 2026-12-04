@@ -248,3 +248,70 @@ func TestFromEnv(t *testing.T) {
 		t.Errorf("unexpected client: %+v", c)
 	}
 }
+
+func analysesServer(t *testing.T, listStatus int, deleted *[]int) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/code-scanning/analyses"):
+			if r.URL.Query().Get("tool_name") != "trivy-image" {
+				t.Errorf("tool_name = %q, want trivy-image", r.URL.Query().Get("tool_name"))
+			}
+			if listStatus != http.StatusOK {
+				w.WriteHeader(listStatus)
+				return
+			}
+			fmt.Fprint(w, `[
+				{"id": 1, "category": "images/redis/"},
+				{"id": 2, "category": "images/gone/"},
+				{"id": 3, "category": "images/gone/"},
+				{"id": 4, "category": "images/postgres/"},
+				{"id": 5, "category": ""}
+			]`)
+		case r.Method == http.MethodDelete:
+			if r.URL.Query().Get("confirm_delete") != "true" {
+				t.Errorf("delete without confirm_delete: %s", r.URL)
+			}
+			var n int
+			fmt.Sscanf(r.URL.Path, "/repos/o/r/code-scanning/analyses/%d", &n)
+			*deleted = append(*deleted, n)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+	}))
+}
+
+func TestPruneDeletesStaleKeepsPinnedAndFailedScanCategories(t *testing.T) {
+	var deleted []int
+	srv := analysesServer(t, http.StatusOK, &deleted)
+	defer srv.Close()
+	c := Client{BaseURL: srv.URL, Owner: "o", Repo: "r", Token: "secret", HTTPClient: srv.Client()}
+
+	// postgres is pinned but its scan failed this run: still pinned, kept.
+	removed, err := c.PruneImageCategories(context.Background(), map[string]bool{
+		sarif.ImageCategory("redis:8"): true, sarif.ImageCategory("postgres:18"): true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(removed) != "[images/gone/]" {
+		t.Errorf("removed = %v, want [images/gone/]", removed)
+	}
+	if fmt.Sprint(deleted) != "[2 3]" {
+		t.Errorf("deleted analyses = %v, want [2 3]", deleted)
+	}
+}
+
+func TestPruneReportsAListingErrorAndDeletesNothing(t *testing.T) {
+	var deleted []int
+	srv := analysesServer(t, http.StatusForbidden, &deleted)
+	defer srv.Close()
+	c := Client{BaseURL: srv.URL, Owner: "o", Repo: "r", Token: "secret", HTTPClient: srv.Client()}
+
+	removed, err := c.PruneImageCategories(context.Background(), map[string]bool{})
+	if err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("err = %v, want the 403", err)
+	}
+	if len(removed) != 0 || len(deleted) != 0 {
+		t.Errorf("removed %v, deleted %v after a failed listing", removed, deleted)
+	}
+}

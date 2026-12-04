@@ -377,9 +377,13 @@ a run where trivy's fs scan or one guarddog manifest's scan failed writes no
 run in that tool's default category, even though another scan (the repo's own
 images, another manifest) reported into it. An alert therefore opens or closes
 only on a run that scanned everything its category covers. An image that stops
-being pinned keeps its alerts until its configuration is deleted by hand
-(Security and quality, Code scanning, Tool status, `trivy-image`, the image's
-category). The summary and the gate still read every finding.
+being pinned keeps its alerts until `--prune-image-categories` deletes its
+configuration: the flag deletes the code-scanning analyses of every
+`trivy-image` category no current `images:` or `image_pins:` entry names (one
+whose scan failed this run is still named), and prints the categories removed.
+It needs `security-events: write` and skips with a warning on a pull request,
+without the token, or when the API cannot be read. Without the flag nothing is
+deleted. The summary and the gate still read every finding.
 
 Code scanning reads a finding's severity from its rule, so an image finding's
 rule id is the advisory followed by the image's repository
