@@ -12,7 +12,7 @@ case "${1:-}" in
     ;;
   macos)
     go test ./...
-    SCANCTL_RELEASE_HOST=1 go test -count=1 -run TestReleaseScannersOfTheHostRun -v ./internal/runner/
+    SCANCTL_RELEASE_HOST=1 go test -count=1 -run 'TestReleaseScannersOfTheHostRun|TestScanWithTheReleaseScanners' -v ./internal/runner/ ./internal/cra/
     ;;
   *)
     echo "ci/run: unknown check '${1:-}' (checks: go, macos)" >&2

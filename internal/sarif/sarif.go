@@ -74,8 +74,10 @@ type Driver struct {
 // coarse result level. It MUST round-trip the merge so that score reaches the
 // gate and downstream consumers (GitHub, DefectDojo).
 type Rule struct {
-	ID         string         `json:"id"`
-	Name       string         `json:"name,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	// HelpURI is the address of the rule's documentation.
+	HelpURI    string         `json:"helpUri,omitempty"`
 	Properties map[string]any `json:"properties,omitempty"`
 }
 

@@ -48,6 +48,8 @@ func main() {
 		os.Exit(acceptCmd(os.Args[2:]))
 	case "refresh-digests":
 		os.Exit(refreshDigestsCmd(os.Args[2:]))
+	case "cra":
+		os.Exit(craCmd(os.Args[2:], os.Stdout))
 	case "version", "-v", "--version":
 		fmt.Println("scanctl", version)
 	case "help", "-h", "--help":
@@ -70,6 +72,10 @@ usage:
   scanctl refresh-digests [-lock path]
                                write into tools.lock (default "tools.lock") the
                                sha256 of each release file of its pinned versions
+  scanctl cra [flags] <dir|sbom|image>
+                               match the known and exploited vulnerabilities of
+                               a directory, SBOM file or image reference, and
+                               print a CRA report in Markdown
   scanctl version
 
 accept flags:
@@ -120,6 +126,18 @@ run flags:
   -import string   fold an external SARIF file (e.g. CodeQL) into the merge;
                    repeatable
   -no-gate         scan and report but always exit 0
+
+cra flags:
+  -offline         read only the cache: no scanner database, feed or
+                   security.txt is fetched
+  -domain string   also read https://<domain>/.well-known/security.txt
+  -lang string     language of the report, "en" or "fr" (default "en")
+  -json string     write the report as JSON to this path
+  -sarif string    write the report as SARIF to this path
+  -sbom string     write the SBOM the scan used to this path
+  -fail-on-exploited
+                   exit 1 when a finding is listed as actively exploited
+  -lock string     path to tools.lock (default: embedded copy)
 
 upload (optional, via scanctl.yml + env): findings -> DefectDojo
 (DEFECTDOJO_TOKEN), SBOM -> Dependency-Track (DEPENDENCYTRACK_APIKEY).

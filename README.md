@@ -5,7 +5,8 @@ that match a repo's contents, and merges their output into a single SARIF report
 plus a markdown summary. v1 is serverless: no dashboard, no database.
 
 > Working name. Brand-neutral on purpose so it can be installed on client infra
-> or built into a product. See "Licensing & resale" below.
+> or built into a product. See "Licensing & resale" below. Only the report of
+> `scanctl cra` links to Ukemi.
 
 ## What it runs
 
@@ -96,8 +97,8 @@ Public module, so this needs nothing beyond `go` on `PATH` -- no `GOPRIVATE`,
 no auth. Installs to `$(go env GOPATH)/bin`; put that on `PATH` (or invoke it
 as `"$(go env GOPATH)/bin/scanctl"`, since a runner's own `PATH` isn't
 guaranteed to include it). Pin `@vX.Y.Z` or a commit for a reproducible
-one-off run. The shared workflow installs the scanctl branch named like the
-caller's when there is one, else its `scanctl-version` input (see "In CI").
+one-off run. The shared workflow builds the commit contracts pins in its
+`.github/catenahq.lock` (see "In CI").
 
 ## Usage
 
@@ -111,6 +112,8 @@ scanctl run --baseline .scanctl/baseline.sarif .   # accepted findings never gat
 scanctl run --import codeql.sarif .                 # fold in external SARIF
 scanctl accept --until 2026-12-31 scanctl.sarif     # accept a run's gating image findings until a date
 scanctl refresh-digests                       # pin the sha256 of each release file of tools.lock's versions
+scanctl cra .                                 # CRA report of a directory, an SBOM file or an image (see "CRA scan")
+scanctl cra -lang fr -json cra.json -sarif cra.sarif sbom.cdx.json
 ```
 
 Each fetch and scan prints `timing: <step> <seconds>s` on stderr after the
@@ -397,28 +400,77 @@ A private repo skips the code-scanning upload, which needs Advanced Security
 there, so the workflow also (a) posts the findings summary as one sticky PR
 comment (updated in place) and (b) uploads `scanctl.sarif`, the `scanctl-sarif/`
 upload set and the SBOM as a downloadable artifact. Together with `--baseline`
-these give private repos the same triage surface as the public Security tab. Inputs: `baseline`,
-`dismiss-baseline`, `import-sarif`, `profile`, `no-gate`, `path`, `runner`,
-`scanctl-version`, and `pre-scan` + `own-images` for an image the repo builds
-(`pre-scan` runs the build, `own-images` names the refs it produced). The
-pre-scan step runs with GitHub's cache service exposed, so its `docker buildx
-build` can pass `--cache-from` and `--cache-to type=gha,version=2`; the scan
-step runs with the cache token blanked, so no scanner holds it. Optional
-secrets `DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN` log the run in to Docker Hub
-before the scan, for repos pinning more images than the anonymous pull limit
-covers. A scanctl branch named like the caller's branch (a pull
-request's head, then its base) takes precedence over `scanctl-version`, so a
-scanctl change runs against every caller's branch of the same name before it
-merges. The workflow's first job, `same tree`, reuses the result of an earlier
-run of the caller's workflow on the same tree and the same scanctl branch
-(contracts' `same-tree` action), skipping the scan; a reused failure fails the
-job, and a scheduled run never reuses. The calling job must grant all four
-permissions above, or GitHub refuses to start the run.
+these give private repos the same triage surface as the public Security tab.
+The workflow builds scanctl at the commit the `catenahq/scanctl` line of
+contracts' `.github/catenahq.lock` pins; a run in this repository builds its
+own checkout. The `scan:` block (profile, own images and the files that build
+them, siblings) and the Docker Hub secrets are described in the "Scan" section
+of contracts' README.
+
+## CRA scan
+
+`scanctl cra <dir|sbom|image>` prints a report in Markdown on stdout for the
+Cyber Resilience Act (CRA): the known vulnerabilities of the product, which of
+them are listed as actively exploited, the gaps of its SBOM, its security
+policy files, and the CRA checklist with each item's citation and status
+(found, gap, or not checkable by a scan). It gives no compliance verdict, has
+no config file and no gate floor, and records or sends nothing. The report
+always ends with a link to Ukemi.
+
+- Input: a directory or an image reference goes to syft, which writes a
+  CycloneDX SBOM; a file that starts as JSON or XML is read as an SBOM
+  (CycloneDX 1.4 to 1.6, SPDX 2.3, JSON); any other file goes to syft too (an
+  image archive). `-sbom <file>` writes the SBOM the scan used.
+- Matching: trivy (`trivy sbom`) and osv-scanner (`scan source -L`) each match
+  the one SBOM against a database kept under the cache (`SCANCTL_CACHE`, its
+  `trivy` and `osv` folders). osv-scanner runs with its offline database, so
+  the package list never leaves the machine. Findings are joined per component
+  and advisory (an ID and its aliases), withdrawn advisories are left out, and
+  they are sorted exploited first, then by severity.
+- Exploited: the CISA KEV and ENISA EUVD lists, and the FIRST EPSS score of
+  each CVE, are kept in the cache's `feeds` folder and read again once a day.
+- Security policy (directory input): `SECURITY.md` at the root, in `.github/`
+  or in `docs/`, and `.well-known/security.txt` or `security.txt`, checked
+  against RFC 9116. `-domain <host>` also reads
+  `https://<host>/.well-known/security.txt`. The policy item is found with a
+  `SECURITY.md` or a security.txt `Policy` field, the contact item with a
+  security.txt `Contact` field.
+- Unknown is never none: a matcher that did not run and a list with no usable
+  copy are listed with their reason under "Vulnerability matchers", and the
+  report says that no exploited finding is then no evidence.
+- `-lang fr` writes the report in French. `-json <file>` writes it as JSON,
+  `-sarif <file>` as one SARIF run named `scanctl-cra`: an exploited finding at
+  level `error`, any other finding at `warning`, a checklist gap at `note` with
+  its citation on EUR-Lex as its rule's `helpUri`.
+- Exit code: 0 once the report is written; 1 with `-fail-on-exploited` and an
+  exploited finding; 2 on a usage error, an input that cannot be read, or when
+  no matcher ran.
+
+`-offline` reads only the cache: no scanner database, list or security.txt is
+fetched (trivy with `--skip-db-update --offline-scan`, osv-scanner with
+`--offline`). Run once online first to fill it. The size of the first download
+(the scanners, trivy's database, osv-scanner's database of the ecosystems the
+SBOM holds, and the lists) is not measured.
+
+Data sources:
+
+| Source | Used for | Terms |
+| --- | --- | --- |
+| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | exploited flag | CC0 1.0 |
+| [ENISA EUVD](https://euvd.enisa.europa.eu) | exploited flag | ENISA's terms |
+| [FIRST EPSS](https://www.first.org/epss/) | exploit prediction score | free to use, attribution requested |
+| [trivy DB](https://github.com/aquasecurity/trivy-db) | trivy's matching | built with Apache-2.0 code from advisories under their sources' terms |
+| [OSV](https://google.github.io/osv.dev/data/) | osv-scanner's matching | each data source's own licence, listed on that page |
 
 ## Layout
 
 ```
-cmd/scanctl       CLI (run | accept | refresh-digests | version)
+cmd/scanctl       CLI (run | accept | refresh-digests | cra | version)
+internal/cra      CRA checklist and citations, the cra scan and its reports
+internal/sbom     CycloneDX and SPDX JSON reader
+internal/exploited KEV, EUVD and EPSS feeds and their cache
+internal/securitytxt security.txt fetch and RFC 9116 check
+internal/cache    the cache directory
 internal/detect   manifest-glob router (ecosystems + workflows present)
 internal/runner   lazy-fetch + subprocess orchestration + SARIF merge
                   (registry tools + guarddog/image per-manifest/per-ref steps)

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "scanctl-cra",
+          "informationUri": "https://github.com/catenahq/scanctl",
+          "rules": [
+            {
+              "id": "CVE-2026-0001"
+            },
+            {
+              "id": "CVE-2026-0002"
+            },
+            {
+              "id": "OSV-2026-1"
+            },
+            {
+              "id": "CVE-2026-0004"
+            },
+            {
+              "id": "no_known_vulns",
+              "helpUri": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CVE-2026-0001",
+          "level": "error",
+          "message": {
+            "text": "CVE-2026-0001 (GHSA-aaaa-bbbb-cccc), high: lodash 4.17.20. lodash: command injection in template Fixed in 4.17.21. EPSS 0.25."
+          },
+          "properties": {
+            "purl": "pkg:npm/lodash@4.17.20"
+          }
+        },
+        {
+          "ruleId": "CVE-2026-0002",
+          "level": "error",
+          "message": {
+            "text": "CVE-2026-0002 (GHSA-mmmm-mmmm-mmmm), medium: minimist 1.2.5. Prototype pollution in minimist Fixed in 1.2.6."
+          },
+          "properties": {
+            "purl": "pkg:npm/minimist@1.2.5"
+          }
+        },
+        {
+          "ruleId": "OSV-2026-1",
+          "level": "warning",
+          "message": {
+            "text": "OSV-2026-1, critical: minimist 1.2.5. Out-of-bounds read in minimist"
+          },
+          "properties": {
+            "purl": "pkg:npm/minimist@1.2.5"
+          }
+        },
+        {
+          "ruleId": "CVE-2026-0004",
+          "level": "warning",
+          "message": {
+            "text": "CVE-2026-0004, low: minimist 1.2.5. minimist: denial of service"
+          },
+          "properties": {
+            "purl": "pkg:npm/minimist@1.2.5"
+          }
+        },
+        {
+          "ruleId": "no_known_vulns",
+          "level": "note",
+          "message": {
+            "text": "Evidence that you ship the product without known exploitable vulnerabilities. Known means listed in public databases or known to you. This needs vulnerability matching and triage, not only an SBOM. (Annex I, Part I, point 2(a))"
+          }
+        }
+      ]
+    }
+  ]
+}

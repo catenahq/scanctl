@@ -51,7 +51,17 @@ var markdownTexts = map[string]map[string]string{
 		"policy.none":    "No security policy file was read: %s.",
 		"policy.no.url":  "No security policy file was read.",
 		"policy.no.find": "No problems found in the file.",
+		"policy.no.md":   "no SECURITY.md at the root, in .github/ or in docs/",
+		"policy.no.txt":  "no security.txt in .well-known/ or at the root",
+		"policy.offline": "offline, %s was not fetched",
+		"policy.absent":  "%s answered without the file",
+		"policy.unreach": "%s could not be reached",
+		"status.found":   "Found",
+		"status.gap":     "Gap",
+		"status.unknown": "Not checkable by a scan",
 		"legal":          "This report is not legal advice.",
+		"title":          "CRA scan",
+		"closing":        "Track these results and the rest of the checklist in Ukemi: " + ukemiURL,
 	},
 	"fr": {
 		"subject":        "le SBOM",
@@ -88,9 +98,25 @@ var markdownTexts = map[string]map[string]string{
 		"policy.none":    "Aucun fichier de politique de sécurité n'a été lu : %s.",
 		"policy.no.url":  "Aucun fichier de politique de sécurité n'a été lu.",
 		"policy.no.find": "Aucun problème trouvé dans le fichier.",
+		"policy.no.md":   "aucun SECURITY.md à la racine, dans .github/ ni dans docs/",
+		"policy.no.txt":  "aucun security.txt dans .well-known/ ni à la racine",
+		"policy.offline": "hors ligne, %s n'a pas été récupéré",
+		"policy.absent":  "%s a répondu sans le fichier",
+		"policy.unreach": "%s n'a pas pu être joint",
+		"status.found":   "Trouvé",
+		"status.gap":     "Lacune",
+		"status.unknown": "Non vérifiable par une analyse",
 		"legal":          "Ce rapport ne constitue pas un avis juridique.",
+		"title":          "Analyse CRA",
+		"closing":        "Suivez ces résultats et le reste de la liste de contrôle dans Ukemi : " + ukemiURL,
 	},
 }
+
+// ukemiURL is where the closing line of a scan report leads.
+const ukemiURL = "https://app.ukemi.dev/login?utm_source=scanctl&utm_campaign=cra"
+
+// statusKeys are the keys of the texts of the checklist statuses.
+var statusKeys = map[string]string{StatusFound: "status.found", StatusGap: "status.gap", StatusNotCheckable: "status.unknown"}
 
 func text(lang, key string) string {
 	if lang != "fr" {
@@ -99,10 +125,16 @@ func text(lang, key string) string {
 	return markdownTexts[lang][key]
 }
 
+// ScanMarkdown prints the report of a scan in lang: Markdown under the title of a scan, closing with the line that
+// leads to Ukemi.
+func ScanMarkdown(w io.Writer, r *Report, lang string) {
+	Markdown(w, r, lang, text(lang, "title"), text(lang, "closing"))
+}
+
 // Markdown prints the report in lang under the heading title: exploited findings first, then the counts by
-// severity, the gaps of the SBOM, the CRA checklist with its citations, the matchers, the security policy, a line that
-// the report is not legal advice, and closing when it is not empty. The title and closing are written by the caller
-// and printed as they are.
+// severity, the gaps of the SBOM, the CRA checklist with its citations and statuses, the matchers and feeds, the
+// security policy files, a line that the report is not legal advice, and closing when it is not empty. The title and
+// closing are written by the caller and printed as they are.
 func Markdown(w io.Writer, r *Report, lang, title, closing string) {
 	pr := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
 	pr("## %s", title)
@@ -199,7 +231,11 @@ func Markdown(w io.Writer, r *Report, lang, title, closing string) {
 	pr("### %s", text(lang, "h.checklist"))
 	pr("")
 	for _, c := range r.Checklist {
-		pr("- %s (%s)", md(c.Text, 1000), md(c.Source, 100))
+		status := ""
+		if key, ok := statusKeys[c.Status]; ok {
+			status = "**" + text(lang, key) + "**: "
+		}
+		pr("- %s%s (%s)", status, md(c.Text, 1000), md(c.Source, 100))
 	}
 	pr("")
 
@@ -216,28 +252,30 @@ func Markdown(w io.Writer, r *Report, lang, title, closing string) {
 		pr("")
 	}
 
-	if p := r.SecurityPolicy; p != nil {
+	if len(r.SecurityPolicies) > 0 {
 		pr("### %s", text(lang, "h.policy"))
 		pr("")
-		switch {
-		case !p.Found && p.Reason == "":
-			pr("%s", text(lang, "policy.no.url"))
-		case !p.Found:
-			pr(text(lang, "policy.none"), md(p.Reason, 200))
-		default:
-			pr(text(lang, "policy.found"), md(p.URL, 200))
-			if len(p.Findings) == 0 {
-				pr("")
-				pr("%s", text(lang, "policy.no.find"))
+		for _, p := range r.SecurityPolicies {
+			switch {
+			case !p.Found && p.Reason == "":
+				pr("%s", text(lang, "policy.no.url"))
+			case !p.Found:
+				pr(text(lang, "policy.none"), md(p.Reason, 200))
+			default:
+				pr(text(lang, "policy.found"), md(p.URL, 200))
+				if p.Linted && len(p.Findings) == 0 {
+					pr("")
+					pr("%s", text(lang, "policy.no.find"))
+				}
+				if len(p.Findings) > 0 {
+					pr("")
+				}
+				for _, f := range p.Findings {
+					pr("- %s: %s", md(f.Level, 20), md(f.Text, 300))
+				}
 			}
-			if len(p.Findings) > 0 {
-				pr("")
-			}
-			for _, f := range p.Findings {
-				pr("- %s: %s", md(f.Level, 20), md(f.Text, 300))
-			}
+			pr("")
 		}
-		pr("")
 	}
 
 	pr("%s", text(lang, "legal"))
@@ -248,29 +286,35 @@ func Markdown(w io.Writer, r *Report, lang, title, closing string) {
 }
 
 func findingLine(f Finding, lang string) string {
-	s := "**" + md(f.ID, 60) + "**"
+	return findingText(f, lang, md, "**")
+}
+
+// findingText writes a finding in lang, each text from the SBOM or the advisory passed through esc with its length
+// limit, the ID between two marks.
+func findingText(f Finding, lang string, esc func(string, int) string, mark string) string {
+	s := mark + esc(f.ID, 60) + mark
 	if len(f.Aliases) > 0 {
 		var a []string
 		for _, x := range f.Aliases {
-			a = append(a, md(x, 60))
+			a = append(a, esc(x, 60))
 		}
 		sort.Strings(a)
 		s += " (" + strings.Join(a, ", ") + ")"
 	}
 	if sev := strings.ToLower(f.Severity); sev != "" {
-		s += ", " + md(sev, 20)
+		s += ", " + esc(sev, 20)
 	}
-	s += ": " + md(f.Component.Name, 100)
+	s += ": " + esc(f.Component.Name, 100)
 	if f.Component.Version != "" {
-		s += " " + md(f.Component.Version, 50)
+		s += " " + esc(f.Component.Version, 50)
 	}
 	if f.Summary != "" {
-		s += ". " + md(f.Summary, 200)
+		s += ". " + esc(f.Summary, 200)
 	}
 	if len(f.Fixed) > 0 {
 		var fx []string
 		for _, x := range f.Fixed {
-			fx = append(fx, md(x, 50))
+			fx = append(fx, esc(x, 50))
 		}
 		s += fmt.Sprintf(text(lang, "fixed"), strings.Join(fx, ", "))
 	}

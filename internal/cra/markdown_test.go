@@ -29,10 +29,10 @@ func sampleReport(lang string) *Report {
 			{ID: "GHSA-bbbb", Severity: "moderate", Component: sbom.Component{Name: "other", Version: "1.0.0"}},
 		},
 		Matchers: []Matcher{{Name: "osv", Ran: true}, {Name: "grype", Reason: "the binary is not installed"}},
-		SecurityPolicy: &SecurityPolicy{
-			URL: "https://example.com/.well-known/security.txt", Found: true,
+		SecurityPolicies: []SecurityPolicy{{
+			URL: "https://example.com/.well-known/security.txt", Found: true, Linted: true,
 			Findings: []PolicyFinding{{Level: "warning", Text: "The Expires field is missing."}},
-		},
+		}},
 		Checklist: ChecklistIn(lang),
 	}
 }

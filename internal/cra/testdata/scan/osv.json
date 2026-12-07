@@ -1,0 +1,63 @@
+{
+  "results": [
+    {
+      "source": {"path": "/tmp/sbom.cdx.json", "type": "sbom"},
+      "packages": [
+        {
+          "package": {"name": "lodash", "version": "4.17.20", "ecosystem": "npm", "purl": "pkg:npm/lodash@4.17.20"},
+          "vulnerabilities": [
+            {
+              "id": "GHSA-aaaa-bbbb-cccc",
+              "aliases": ["CVE-2026-0001"],
+              "summary": "Command injection in lodash",
+              "affected": [
+                {"package": {"name": "lodash", "ecosystem": "npm"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "4.17.21"}]}]}
+              ],
+              "database_specific": {"severity": "HIGH"}
+            },
+            {
+              "id": "GHSA-wwww-wwww-wwww",
+              "aliases": ["CVE-2026-0009"],
+              "summary": "Withdrawn advisory",
+              "withdrawn": "2026-06-01T00:00:00Z",
+              "affected": [
+                {"package": {"name": "lodash", "ecosystem": "npm"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]}
+              ],
+              "database_specific": {"severity": "CRITICAL"}
+            }
+          ],
+          "groups": [
+            {"ids": ["GHSA-aaaa-bbbb-cccc"], "aliases": ["CVE-2026-0001", "GHSA-aaaa-bbbb-cccc"], "max_severity": "8.1"},
+            {"ids": ["GHSA-wwww-wwww-wwww"], "aliases": ["CVE-2026-0009", "GHSA-wwww-wwww-wwww"], "max_severity": "9.8"}
+          ]
+        },
+        {
+          "package": {"name": "minimist", "version": "1.2.5", "ecosystem": "npm", "purl": "pkg:npm/minimist@1.2.5"},
+          "vulnerabilities": [
+            {
+              "id": "GHSA-mmmm-mmmm-mmmm",
+              "aliases": ["CVE-2026-0002"],
+              "summary": "Prototype pollution in minimist",
+              "affected": [
+                {"package": {"name": "minimist", "ecosystem": "npm"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.2.6"}]}]},
+                {"package": {"name": "minimist-fork", "ecosystem": "npm"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "9.9.9"}]}]}
+              ],
+              "database_specific": {"severity": "MODERATE"}
+            },
+            {
+              "id": "OSV-2026-1",
+              "summary": "Out-of-bounds read in minimist",
+              "affected": [
+                {"package": {"name": "minimist", "ecosystem": "npm"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]}
+              ]
+            }
+          ],
+          "groups": [
+            {"ids": ["GHSA-mmmm-mmmm-mmmm"], "aliases": ["CVE-2026-0002", "GHSA-mmmm-mmmm-mmmm"], "max_severity": "5.3"},
+            {"ids": ["OSV-2026-1"], "aliases": ["OSV-2026-1"], "max_severity": "9.8"}
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -67,7 +67,7 @@ var registry = []toolDef{
 			// --offline-scan: Maven Central blocks shared CI addresses, and trivy
 			// ends with no report on its 429. trivy then resolves only what a pom
 			// states itself; osv-scanner resolves the full tree through deps.dev.
-			args := trivyArgs("fs", "--quiet", "--format", "sarif", "--output", out,
+			args := TrivyArgs("fs", "--quiet", "--format", "sarif", "--output", out,
 				"--scanners", "vuln,misconfig,secret", "--ignore-unfixed", "--offline-scan")
 			// The same ignore file the image scan honours. trivy reads neither
 			// on its own, so without this a repo's suppressions apply to its
@@ -221,10 +221,10 @@ func semgrepConfigs(det detect.Result) []string {
 	return cfgs
 }
 
-// trivyArgs builds a trivy argv from its subcommand and the rest of its flags,
+// TrivyArgs builds a trivy argv from its subcommand and the rest of its flags,
 // with the two flags that stop trivy reporting its install id, command and flags
 // to its maker (version check and telemetry) placed right after the subcommand.
-func trivyArgs(subcommand string, rest ...string) []string {
+func TrivyArgs(subcommand string, rest ...string) []string {
 	return append([]string{subcommand, "--skip-version-check", "--disable-telemetry"}, rest...)
 }
 
@@ -233,7 +233,7 @@ func trivyArgs(subcommand string, rest ...string) []string {
 // there, and fetch it themselves when this fails.
 func downloadTrivyDB(ctx context.Context, bin string) error {
 	// #nosec G204 -- bin is the pinned trivy; the args are fixed flags
-	cmd := exec.CommandContext(ctx, bin, trivyArgs("image", "--download-db-only", "--quiet")...)
+	cmd := exec.CommandContext(ctx, bin, TrivyArgs("image", "--download-db-only", "--quiet")...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w\n%s", err, out)
 	}
@@ -355,4 +355,18 @@ func releaseEnsure(tool string) func(context.Context, LockEntry, string) (string
 			return dest, nil
 		})
 	}
+}
+
+// ReleaseBin returns the path of the pinned release binary of tool (trivy,
+// osv-scanner, syft, ...), fetched and checked as releaseEnsure does.
+func ReleaseBin(ctx context.Context, lock Lock, tool string) (string, error) {
+	entry, err := lock.Entry(tool)
+	if err != nil {
+		return "", err
+	}
+	bin, err := releaseEnsure(tool)(ctx, entry, "")
+	if err != nil {
+		return "", fmt.Errorf("%s fetch: %w", tool, err)
+	}
+	return bin, nil
 }

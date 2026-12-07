@@ -19,13 +19,24 @@ type Quality struct {
 	Tool          string `json:"tool"`
 }
 
+// The statuses of a checklist item after a scan.
+const (
+	// StatusFound: the scan found what the item asks for.
+	StatusFound = "found"
+	// StatusGap: the scan looked for it and did not find it, or found what the item says must not be there.
+	StatusGap = "gap"
+	// StatusNotCheckable: a scan cannot show it.
+	StatusNotCheckable = "not_checkable"
+)
+
 // ChecklistItem is a duty of the checklist in one language; Source is its citation written out, Ref the citation as
-// data.
+// data. Status is set by a scan, empty otherwise.
 type ChecklistItem struct {
 	ID     string `json:"id"`
 	Text   string `json:"text"`
 	Source string `json:"source"`
 	Ref    string `json:"-"`
+	Status string `json:"status,omitempty"`
 }
 
 // Finding is a known vulnerability matched to a component. EPSS is the exploit prediction score, nil when the score
@@ -54,32 +65,34 @@ type PolicyFinding struct {
 	Text  string `json:"text"`
 }
 
-// SecurityPolicy is the result of reading the product's security.txt. Found is false when there is none, and Reason
-// then says why.
+// SecurityPolicy is the result of looking for one security policy file of the product (a SECURITY.md or a
+// security.txt): URL is its path or address. Found is false when there is none, and Reason then says why. Linted is
+// set for a file checked against RFC 9116, Findings then holding what the check finds.
 type SecurityPolicy struct {
 	URL      string          `json:"url,omitempty"`
 	Found    bool            `json:"found"`
 	Reason   string          `json:"reason,omitempty"`
+	Linted   bool            `json:"linted"`
 	Findings []PolicyFinding `json:"findings"`
 }
 
 // Report is the result of checking an SBOM. KEVAsOf and EUVDAsOf are the dates of the lists the exploited flags come
 // from, empty when that list could not be read.
 type Report struct {
-	Format         string          `json:"format"`
-	ProductName    string          `json:"product_name"`
-	ProductVersion string          `json:"product_version"`
-	ComponentCount int             `json:"component_count"`
-	Quality        Quality         `json:"quality"`
-	KEVKnown       bool            `json:"kev_known"`
-	KEVAsOf        string          `json:"kev_as_of"`
-	EUVDKnown      bool            `json:"euvd_known"`
-	EUVDAsOf       string          `json:"euvd_as_of"`
-	ExploitedCount int             `json:"exploited_count"`
-	Findings       []Finding       `json:"findings"`
-	Matchers       []Matcher       `json:"matchers"`
-	SecurityPolicy *SecurityPolicy `json:"security_policy"`
-	Checklist      []ChecklistItem `json:"checklist"`
+	Format           string           `json:"format"`
+	ProductName      string           `json:"product_name"`
+	ProductVersion   string           `json:"product_version"`
+	ComponentCount   int              `json:"component_count"`
+	Quality          Quality          `json:"quality"`
+	KEVKnown         bool             `json:"kev_known"`
+	KEVAsOf          string           `json:"kev_as_of"`
+	EUVDKnown        bool             `json:"euvd_known"`
+	EUVDAsOf         string           `json:"euvd_as_of"`
+	ExploitedCount   int              `json:"exploited_count"`
+	Findings         []Finding        `json:"findings"`
+	Matchers         []Matcher        `json:"matchers"`
+	SecurityPolicies []SecurityPolicy `json:"security_policies"`
+	Checklist        []ChecklistItem  `json:"checklist"`
 }
 
 // ChecklistIn is the checklist with its texts and citations written out in lang.
