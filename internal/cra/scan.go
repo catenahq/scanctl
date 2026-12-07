@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -57,15 +58,23 @@ type Options struct {
 // Scan checks the input: its SBOM (read, or made with Options.SBOM), the vulnerabilities trivy and osv-scanner match
 // in it, which of them the KEV and EUVD lists say are exploited, the security policy files, and the checklist. The
 // SBOM goes to the matchers on this machine only. A matcher that did not run and a feed with no usable copy are listed
-// with their reason in Matchers. The error is an input that cannot be read, a domain that makes no address, or
-// ErrNoMatcher.
+// with their reason in Matchers. An input that is not on disk is an image reference, unless it looks like a path;
+// offline, it is an error, as an image is then read only from a file or folder on disk. The error is an input that
+// cannot be read, a domain that makes no address, or ErrNoMatcher.
 func Scan(ctx context.Context, o Options) (*Report, error) {
 	fi, statErr := os.Stat(o.Input)
+	if statErr != nil && (!errors.Is(statErr, fs.ErrNotExist) || looksLikePath(o.Input)) {
+		return nil, statErr
+	}
+	if statErr != nil && o.Offline {
+		return nil, fmt.Errorf("%s: offline scans read an image saved to disk (docker save or podman save, or an OCI layout): "+
+			"run docker save -o image.tar %s, then scanctl cra -offline image.tar", o.Input, o.Input)
+	}
 	dir := ""
 	if statErr == nil && fi.IsDir() {
 		dir = o.Input
 	}
-	policies, cvdFound, contactFound, looked, err := readPolicies(ctx, o, dir)
+	pol, err := readPolicies(ctx, o, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -118,10 +127,21 @@ func Scan(ctx context.Context, o Options) (*Report, error) {
 	for _, f := range []struct {
 		name string
 		st   exploited.State
-	}{{"CISA KEV", feeds.KEV.State}, {"ENISA EUVD", feeds.EUVD.State}, {"FIRST EPSS", feeds.EPSS.State}} {
+		asOf time.Time
+	}{{"CISA KEV", feeds.KEV.State, feeds.KEV.AsOf}, {"ENISA EUVD", feeds.EUVD.State, time.Time{}}, {"FIRST EPSS", feeds.EPSS.State, time.Time{}}} {
 		m := Matcher{Name: f.name, Ran: f.st.Known}
-		if !f.st.Known && f.st.Err != nil {
+		switch {
+		case f.st.Err != nil:
 			m.Reason = f.st.Err.Error()
+		case f.st.Known && o.Offline:
+			m.Reason = text(o.Lang, "feed.offline")
+		}
+		if f.st.Known {
+			age := int(f.st.Age(o.Now).Hours())
+			m.FetchedAt, m.AgeHours = f.st.FetchedAt.UTC().Format(time.RFC3339), &age
+			if !f.asOf.IsZero() {
+				m.AsOf = f.asOf.UTC().Format(time.RFC3339)
+			}
 		}
 		matchers = append(matchers, m)
 	}
@@ -138,7 +158,7 @@ func Scan(ctx context.Context, o Options) (*Report, error) {
 		EUVDKnown:        feeds.EUVD.Known,
 		Findings:         merge(raws, s.Components, feeds),
 		Matchers:         matchers,
-		SecurityPolicies: policies,
+		SecurityPolicies: pol.files,
 		Checklist:        ChecklistIn(o.Lang),
 	}
 	for _, c := range s.Components {
@@ -158,29 +178,38 @@ func Scan(ctx context.Context, o Options) (*Report, error) {
 		}
 	}
 	for i := range r.Checklist {
-		switch r.Checklist[i].ID {
+		c := &r.Checklist[i]
+		switch c.ID {
 		case "cvd_policy":
-			r.Checklist[i].Status = status(cvdFound, looked)
+			c.Status, c.Reason = pol.status(pol.cvd, o.Lang)
 		case "contact":
-			r.Checklist[i].Status = status(contactFound, looked)
+			if c.Status, c.Reason = pol.status(pol.contact, o.Lang); c.Status == StatusFound {
+				c.Status, c.Reason = StatusPartlyFound, text(o.Lang, "reason.contact")
+			}
 		case "no_known_vulns":
-			r.Checklist[i].Status = status(false, len(r.Findings) > 0)
+			// Findings show a gap; none does not show the duty met, which needs triage.
+			c.Status = StatusNotCheckable
+			if len(r.Findings) > 0 {
+				c.Status = StatusGap
+			}
 		default:
-			r.Checklist[i].Status = StatusNotCheckable
+			c.Status = StatusNotCheckable
 		}
 	}
 	return r, nil
 }
 
-// status is StatusFound when found, else StatusGap when the scan looked, else StatusNotCheckable.
-func status(found, looked bool) string {
-	switch {
-	case found:
-		return StatusFound
-	case looked:
-		return StatusGap
+// looksLikePath is whether an input that is not on disk names a path rather than an image reference: it starts with
+// ".", "/" or "~", holds a separator of the system other than "/", or the part before its first "/" is a directory
+// here (an image reference starts with its registry or repository there).
+func looksLikePath(input string) bool {
+	if strings.HasPrefix(input, ".") || strings.HasPrefix(input, "/") || strings.HasPrefix(input, "~") || filepath.IsAbs(input) ||
+		(os.PathSeparator != '/' && strings.ContainsRune(input, os.PathSeparator)) {
+		return true
 	}
-	return StatusNotCheckable
+	first, _, ok := strings.Cut(input, "/")
+	fi, err := os.Stat(first)
+	return ok && err == nil && fi.IsDir()
 }
 
 // readSBOM returns the SBOM of the input. A file that starts as JSON or XML, or is empty, is read as an SBOM; a
@@ -208,31 +237,67 @@ func readSBOM(ctx context.Context, o Options, isFile bool, work string) ([]byte,
 	return os.ReadFile(out) // #nosec G304 -- our own temporary file
 }
 
+// policies is what the scan found of the security policy files: files, one entry per file looked for; cvd is a
+// SECURITY.md that is not blank or a security.txt Policy field, contact a security.txt Contact field; looked is
+// whether the scan could look for them at all, unread why the scan cannot read the security.txt of the domain asked
+// for ("" when it reads it or none is asked for).
+type policies struct {
+	files        []SecurityPolicy
+	cvd, contact bool
+	looked       bool
+	unread       string
+}
+
+// status is the status of a checklist item the files show when found, with its reason: found; else, when the scan
+// cannot read the domain asked for, not checkable with that reason, never a gap the domain might fill; else a gap
+// when the scan looked; else not checkable.
+func (p policies) status(found bool, lang string) (string, string) {
+	switch {
+	case found:
+		return StatusFound, ""
+	case p.unread != "":
+		return StatusNotCheckable, fmt.Sprintf(text(lang, "reason.domain"), p.unread)
+	case p.looked:
+		return StatusGap, ""
+	}
+	return StatusNotCheckable, ""
+}
+
 // readPolicies looks for the security policy files: SECURITY.md and security.txt in dir (when the input is one), and
-// the security.txt of Options.Domain. cvdFound is a SECURITY.md or a security.txt Policy field, contactFound a
-// security.txt Contact field; looked is whether the scan could look for them at all.
-func readPolicies(ctx context.Context, o Options, dir string) (policies []SecurityPolicy, cvdFound, contactFound, looked bool, err error) {
-	policies = []SecurityPolicy{}
+// the security.txt of Options.Domain.
+func readPolicies(ctx context.Context, o Options, dir string) (policies, error) {
+	p := policies{files: []SecurityPolicy{}}
 	read := func(url string, lint securitytxt.Report) {
-		p := SecurityPolicy{URL: url, Found: true, Linted: true, Findings: []PolicyFinding{}}
+		sp := SecurityPolicy{URL: url, Found: true, Linted: true, Findings: []PolicyFinding{}}
 		for _, f := range lint.Findings {
-			p.Findings = append(p.Findings, PolicyFinding{Level: f.Level, Text: securitytxt.Describe(o.Lang, f)})
+			sp.Findings = append(sp.Findings, PolicyFinding{Level: f.Level, Text: securitytxt.Describe(o.Lang, f)})
 		}
-		policies = append(policies, p)
-		cvdFound = cvdFound || lint.Has("policy")
-		contactFound = contactFound || lint.Has("contact")
+		p.files = append(p.files, sp)
+		p.cvd = p.cvd || lint.Has("policy")
+		p.contact = p.contact || lint.Has("contact")
+	}
+	none := func(url, reason string) {
+		p.files = append(p.files, SecurityPolicy{URL: url, Reason: reason, Findings: []PolicyFinding{}})
 	}
 	if dir != "" {
-		looked = true
-		md := SecurityPolicy{Reason: text(o.Lang, "policy.no.md"), Findings: []PolicyFinding{}}
+		p.looked = true
+		reason := text(o.Lang, "policy.no.md")
 		for _, rel := range []string{"SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"} {
-			if fi, err := os.Stat(filepath.Join(dir, rel)); err == nil && fi.Mode().IsRegular() {
-				md = SecurityPolicy{URL: rel, Found: true, Findings: []PolicyFinding{}}
-				cvdFound = true
-				break
+			body, err := readHead(filepath.Join(dir, rel), securitytxt.MaxBody)
+			if err != nil {
+				continue
 			}
+			if len(bytes.TrimSpace(body)) == 0 {
+				reason = fmt.Sprintf(text(o.Lang, "policy.empty"), rel)
+				continue
+			}
+			p.cvd = true
+			p.files = append(p.files, SecurityPolicy{URL: rel, Found: true, Findings: []PolicyFinding{}})
+			break
 		}
-		policies = append(policies, md)
+		if !p.cvd {
+			none("", reason)
+		}
 		txt := false
 		for _, rel := range []string{".well-known/security.txt", "security.txt"} {
 			body, err := readHead(filepath.Join(dir, rel), securitytxt.MaxBody)
@@ -244,35 +309,37 @@ func readPolicies(ctx context.Context, o Options, dir string) (policies []Securi
 			}
 		}
 		if !txt {
-			policies = append(policies, SecurityPolicy{Reason: text(o.Lang, "policy.no.txt"), Findings: []PolicyFinding{}})
+			none("", text(o.Lang, "policy.no.txt"))
 		}
 	}
 	if o.Domain == "" {
-		return policies, cvdFound, contactFound, looked, nil
+		return p, nil
 	}
 	addr := "https://" + o.Domain + "/.well-known/security.txt"
 	if o.Offline {
-		policies = append(policies, SecurityPolicy{URL: addr, Reason: fmt.Sprintf(text(o.Lang, "policy.offline"), addr), Findings: []PolicyFinding{}})
-		return policies, cvdFound, contactFound, looked, nil
+		p.unread = fmt.Sprintf(text(o.Lang, "policy.offline"), addr)
+		none(addr, p.unread)
+		return p, nil
 	}
 	f, err := securitytxt.Fetch(ctx, o.HTTP, o.Domain, o.UserAgent)
 	if err != nil {
-		return nil, false, false, false, fmt.Errorf("domain %q: %w", o.Domain, err)
+		return policies{}, fmt.Errorf("domain %q: %w", o.Domain, err)
 	}
 	if f.URL == "" {
 		f.URL = addr
 	}
 	switch f.Kind {
 	case securitytxt.KindOK:
-		looked = true
+		p.looked = true
 		read(f.URL, securitytxt.Check(o.Domain, f, o.Now))
 	case securitytxt.KindNotFound:
-		looked = true
-		policies = append(policies, SecurityPolicy{URL: f.URL, Reason: fmt.Sprintf(text(o.Lang, "policy.absent"), f.URL), Findings: []PolicyFinding{}})
+		p.looked = true
+		none(f.URL, fmt.Sprintf(text(o.Lang, "policy.absent"), f.URL))
 	default:
-		policies = append(policies, SecurityPolicy{URL: f.URL, Reason: fmt.Sprintf(text(o.Lang, "policy.unreach"), f.URL), Findings: []PolicyFinding{}})
+		p.unread = fmt.Sprintf(text(o.Lang, "policy.unreach"), f.URL)
+		none(f.URL, p.unread)
 	}
-	return policies, cvdFound, contactFound, looked, nil
+	return p, nil
 }
 
 // readHead reads at most limit bytes of the regular file at path.

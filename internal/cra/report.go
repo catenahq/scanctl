@@ -23,6 +23,8 @@ type Quality struct {
 const (
 	// StatusFound: the scan found what the item asks for.
 	StatusFound = "found"
+	// StatusPartlyFound: the scan found part of what the item asks for; the item's Reason says which part.
+	StatusPartlyFound = "partly_found"
 	// StatusGap: the scan looked for it and did not find it, or found what the item says must not be there.
 	StatusGap = "gap"
 	// StatusNotCheckable: a scan cannot show it.
@@ -30,13 +32,15 @@ const (
 )
 
 // ChecklistItem is a duty of the checklist in one language; Source is its citation written out, Ref the citation as
-// data. Status is set by a scan, empty otherwise.
+// data. Status is set by a scan, empty otherwise; Reason says, in the same language, why a status is what it is when
+// the status alone does not.
 type ChecklistItem struct {
 	ID     string `json:"id"`
 	Text   string `json:"text"`
 	Source string `json:"source"`
 	Ref    string `json:"-"`
 	Status string `json:"status,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Finding is a known vulnerability matched to a component. EPSS is the exploit prediction score, nil when the score
@@ -52,11 +56,16 @@ type Finding struct {
 	EPSS      *float64       `json:"epss"`
 }
 
-// Matcher says whether a vulnerability matcher ran; Reason says why it did not.
+// Matcher says whether a vulnerability matcher runs, or a feed has a usable copy; Reason says why not. For a feed with
+// a copy, FetchedAt is the fetch time of the copy, AgeHours its age at the scan, AsOf the date the list gives itself
+// (when it gives one), and Reason what keeps the copy from being a fresh one (offline, a failed refresh).
 type Matcher struct {
-	Name   string `json:"name"`
-	Ran    bool   `json:"ran"`
-	Reason string `json:"reason,omitempty"`
+	Name      string `json:"name"`
+	Ran       bool   `json:"ran"`
+	Reason    string `json:"reason,omitempty"`
+	FetchedAt string `json:"fetched_at,omitempty"`
+	AgeHours  *int   `json:"age_hours,omitempty"`
+	AsOf      string `json:"as_of,omitempty"`
 }
 
 // PolicyFinding is one thing found in a security policy file, its text written in the language of the report.

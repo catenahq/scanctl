@@ -30,7 +30,8 @@ Liste EUVD au 2026-12-07T12:00:00Z.
 - **Non vérifiable par une analyse**: Un registre des tests de sécurité et des revues réalisés régulièrement. (annexe I, partie II, point 3)
 - **Non vérifiable par une analyse**: Des avis publics pour les vulnérabilités corrigées : description, produits touchés, impact, gravité et correction. (annexe I, partie II, point 4)
 - **Trouvé**: Une politique de divulgation coordonnée des vulnérabilités. (annexe I, partie II, point 5; art. 13(8))
-- **Trouvé**: Une adresse de contact où signaler les vulnérabilités, et un point de contact unique qui permet aux utilisateurs de choisir comment vous joindre. (annexe I, partie II, point 6; art. 13(17))
+- **Trouvé en partie**: Une adresse de contact où signaler les vulnérabilités, et un point de contact unique qui permet aux utilisateurs de choisir comment vous joindre. (annexe I, partie II, point 6; art. 13(17))
+  - Contact de sécurité trouvé ; le point de contact unique pour les utilisateurs (art. 13(17)) n'est pas vérifiable par une analyse.
 - **Non vérifiable par une analyse**: Un moyen sûr de distribuer les mises à jour de sécurité sans délai et gratuitement (sauf accord contraire avec un utilisateur professionnel pour un produit sur mesure), avec des messages d'avis qui indiquent quoi faire. Chaque mise à jour de sécurité reste disponible 10 ans ou jusqu'à la fin de la période d'assistance, la durée la plus longue étant retenue. (annexe I, partie II, points 7, 8; art. 13(9))
 - **Lacune**: La preuve que vous livrez le produit sans vulnérabilité exploitable connue. Connue signifie répertoriée dans des bases publiques ou connue de vous. Cela demande de rapprocher et de trier les vulnérabilités, pas seulement un SBOM. (annexe I, partie I, point 2(a))
 - **Non vérifiable par une analyse**: Un processus pour signaler aux mainteneurs les vulnérabilités que vous trouvez dans les composants que vous intégrez, et pour partager vos correctifs. (art. 13(6))
@@ -42,9 +43,9 @@ Liste EUVD au 2026-12-07T12:00:00Z.
 
 - trivy : exécuté.
 - osv-scanner : exécuté.
-- CISA KEV : exécuté.
-- ENISA EUVD : exécuté.
-- FIRST EPSS : exécuté.
+- CISA KEV : copie récupérée le 2026-12-07T12:00:00Z, âge 0 h.
+- ENISA EUVD : copie récupérée le 2026-12-07T12:00:00Z, âge 0 h.
+- FIRST EPSS : copie récupérée le 2026-12-07T12:00:00Z, âge 0 h.
 
 ### Politique de sécurité
 

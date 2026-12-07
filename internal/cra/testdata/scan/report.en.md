@@ -30,7 +30,8 @@ EUVD list as of 2026-12-07T12:00:00Z.
 - **Not checkable by a scan**: A record of regular security testing and review. (Annex I, Part II, point 3)
 - **Not checkable by a scan**: Public advisories for fixed vulnerabilities: description, affected products, impact, severity and how to fix. (Annex I, Part II, point 4)
 - **Found**: A coordinated vulnerability disclosure policy. (Annex I, Part II, point 5; Art. 13(8))
-- **Found**: A contact address where people can report vulnerabilities, and a single point of contact that lets users choose how to reach you. (Annex I, Part II, point 6; Art. 13(17))
+- **Partly found**: A contact address where people can report vulnerabilities, and a single point of contact that lets users choose how to reach you. (Annex I, Part II, point 6; Art. 13(17))
+  - Security contact found; the single point of contact for users (Art. 13(17)) is not checkable by a scan.
 - **Not checkable by a scan**: A secure way to distribute security updates without delay and free of charge (unless agreed otherwise with a business user for a tailor-made product), with advisory messages that say what to do. Each security update stays available for 10 years or the rest of the support period, whichever is longer. (Annex I, Part II, points 7, 8; Art. 13(9))
 - **Gap**: Evidence that you ship the product without known exploitable vulnerabilities. Known means listed in public databases or known to you. This needs vulnerability matching and triage, not only an SBOM. (Annex I, Part I, point 2(a))
 - **Not checkable by a scan**: A process to report vulnerabilities you find in the components you integrate to their maintainers, and to share your fixes. (Art. 13(6))
@@ -42,9 +43,9 @@ EUVD list as of 2026-12-07T12:00:00Z.
 
 - trivy: ran.
 - osv-scanner: ran.
-- CISA KEV: ran.
-- ENISA EUVD: ran.
-- FIRST EPSS: ran.
+- CISA KEV: copy fetched 2026-12-07T12:00:00Z, 0 h old.
+- ENISA EUVD: copy fetched 2026-12-07T12:00:00Z, 0 h old.
+- FIRST EPSS: copy fetched 2026-12-07T12:00:00Z, 0 h old.
 
 ### Security policy
 

@@ -40,7 +40,7 @@ func stubCra(t *testing.T, failing bool) {
 	}
 	savedBin, savedFeeds := craBin, craFeeds
 	t.Cleanup(func() { craBin, craFeeds = savedBin, savedFeeds })
-	craBin = func(_ context.Context, _ runner.Lock, tool string) (string, error) {
+	craBin = func(_ context.Context, _ runner.Lock, tool string, _ bool) (string, error) {
 		return filepath.Join(dir, tool), nil
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,11 +115,70 @@ func TestCraFailsOnAnExploitedFindingOnlyWhenAsked(t *testing.T) {
 	if code := craCmd([]string{"-fail-on-exploited", craSBOM}, &out); code != 1 || !strings.Contains(out.String(), "CVE-2026-0001") {
 		t.Errorf("exit %d, want 1 with the report written:\n%s", code, out.String())
 	}
-	// Offline with an empty cache nothing is known to be exploited: the report says the lists were not read.
+	// Offline with an empty cache the lists are unknown: the check cannot complete, and the report says so.
 	out.Reset()
 	t.Setenv("SCANCTL_CACHE", t.TempDir())
-	if code := craCmd([]string{"-offline", "-fail-on-exploited", craSBOM}, &out); code != 0 || !strings.Contains(out.String(), "could not be fetched") {
-		t.Errorf("offline: exit %d, want 0:\n%s", code, out.String())
+	var code int
+	stderr := craStderr(t, func() { code = craCmd([]string{"-offline", "-fail-on-exploited", craSBOM}, &out) })
+	if code != 2 || !strings.Contains(stderr, "exploited check could not complete") || !strings.Contains(out.String(), "could not be fetched") {
+		t.Errorf("offline: exit %d, stderr %q, want 2 after the report:\n%s", code, stderr, out.String())
+	}
+	out.Reset()
+	if code := craCmd([]string{"-offline", craSBOM}, &out); code != 0 {
+		t.Errorf("offline without -fail-on-exploited: exit %d, want 0", code)
+	}
+}
+
+// craStderr runs f with os.Stderr going to a file, and returns what f wrote there.
+func craStderr(t *testing.T, f func()) string {
+	t.Helper()
+	file, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := os.Stderr
+	os.Stderr = file
+	f()
+	os.Stderr = saved
+	_ = file.Close()
+	data, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestCraPrintsTheReportBeforeAFileItCannotWrite(t *testing.T) {
+	stubCra(t, false)
+	var out bytes.Buffer
+	var code int
+	stderr := craStderr(t, func() {
+		code = craCmd([]string{"-json", filepath.Join(t.TempDir(), "none", "r.json"), craSBOM}, &out)
+	})
+	if code != 2 || !strings.HasPrefix(out.String(), "## CRA scan\n") || !strings.Contains(stderr, "r.json") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, stderr, out.String())
+	}
+}
+
+func TestCraOfflineOfAnImageReferenceIsExitTwo(t *testing.T) {
+	stubCra(t, false)
+	var out bytes.Buffer
+	var code int
+	stderr := craStderr(t, func() { code = craCmd([]string{"-offline", "alpine:3.21"}, &out) })
+	if code != 2 || out.Len() != 0 || !strings.Contains(stderr, "docker save -o image.tar alpine:3.21") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestCraOfAMissingPathIsAnErrorNotAnImage(t *testing.T) {
+	stubCra(t, false)
+	for _, input := range []string{"./none.json", filepath.Join(t.TempDir(), "none.json"), "~/none"} {
+		var out bytes.Buffer
+		var code int
+		stderr := craStderr(t, func() { code = craCmd([]string{input}, &out) })
+		if code != 2 || out.Len() != 0 || !strings.Contains(stderr, "no such file or directory") {
+			t.Errorf("%s: exit %d, stderr %q", input, code, stderr)
+		}
 	}
 }
 
@@ -130,7 +189,7 @@ func TestCraExitsTwoWithoutAMatcherOrAReadableInput(t *testing.T) {
 		t.Errorf("no matcher: exit %d, stdout %q", code, out.String())
 	}
 	stubCra(t, false)
-	craBin = func(context.Context, runner.Lock, string) (string, error) { return "", errors.New("no network") }
+	craBin = func(context.Context, runner.Lock, string, bool) (string, error) { return "", errors.New("no network") }
 	if code := craCmd([]string{craSBOM}, &out); code != 2 {
 		t.Errorf("no binary: exit %d", code)
 	}

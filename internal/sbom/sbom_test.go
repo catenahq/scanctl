@@ -32,7 +32,9 @@ func TestParseDetectsFormat(t *testing.T) {
 		{"empty", []byte("  \n"), "", ErrEmpty},
 		{"xml", []byte(`<?xml version="1.0"?><bom/>`), "", ErrXML},
 		{"unknown json", []byte(`{"hello": "world"}`), "", ErrUnknownFormat},
+		{"cyclonedx 1.7", []byte(`{"bomFormat":"CycloneDX","specVersion":"1.7"}`), FormatCycloneDX, nil},
 		{"cyclonedx 1.3", []byte(`{"bomFormat":"CycloneDX","specVersion":"1.3"}`), "", ErrUnsupportedVersion},
+		{"cyclonedx 1.8", []byte(`{"bomFormat":"CycloneDX","specVersion":"1.8"}`), "", ErrUnsupportedVersion},
 		{"spdx 2.2", []byte(`{"spdxVersion":"SPDX-2.2"}`), "", ErrUnsupportedVersion},
 	}
 	for _, tt := range tests {
@@ -67,6 +69,18 @@ func TestParseCycloneDX(t *testing.T) {
 	}
 	if !reflect.DeepEqual(s.Components, want) {
 		t.Errorf("components = %+v, want %+v", s.Components, want)
+	}
+}
+
+// CycloneDX 1.7 lets a licence list mix licences and expressions, an expression carrying details beside its string.
+func TestParseCycloneDX17Licences(t *testing.T) {
+	s, err := Parse([]byte(`{"bomFormat":"CycloneDX","specVersion":"1.7","components":[{"name":"a","version":"1",
+		"licenses":[{"license":{"id":"MIT"}},{"expression":"Apache-2.0 OR BSD-3-Clause","expressionDetails":[{"licenseIdentifier":"Apache-2.0"}]}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Components[0].Licence; got != "MIT, Apache-2.0 OR BSD-3-Clause" {
+		t.Errorf("licence = %q", got)
 	}
 }
 

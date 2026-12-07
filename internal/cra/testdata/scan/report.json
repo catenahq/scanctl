@@ -102,15 +102,22 @@
     },
     {
       "name": "CISA KEV",
-      "ran": true
+      "ran": true,
+      "fetched_at": "2026-12-07T12:00:00Z",
+      "age_hours": 0,
+      "as_of": "2026-12-06T09:30:00Z"
     },
     {
       "name": "ENISA EUVD",
-      "ran": true
+      "ran": true,
+      "fetched_at": "2026-12-07T12:00:00Z",
+      "age_hours": 0
     },
     {
       "name": "FIRST EPSS",
-      "ran": true
+      "ran": true,
+      "fetched_at": "2026-12-07T12:00:00Z",
+      "age_hours": 0
     }
   ],
   "security_policies": [
@@ -167,7 +174,8 @@
       "id": "contact",
       "text": "A contact address where people can report vulnerabilities, and a single point of contact that lets users choose how to reach you.",
       "source": "Annex I, Part II, point 6; Art. 13(17)",
-      "status": "found"
+      "status": "partly_found",
+      "reason": "Security contact found; the single point of contact for users (Art. 13(17)) is not checkable by a scan."
     },
     {
       "id": "secure_updates",

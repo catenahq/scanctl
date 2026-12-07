@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -116,7 +117,7 @@ func TestAReleaseFileThatMatchesItsPinIsUsed(t *testing.T) {
 	cached := filepath.Join(cacheRoot(), "scan-1.0.0", "scan")
 	writeFile(t, filepath.Dir(cached), "scan", "binary")
 
-	got, err := releaseFile(context.Background(), "scan", entryFor(files), "scan")
+	got, err := releaseFile(context.Background(), "scan", entryFor(files), "scan", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestAChangedCachedFileIsDownloadedAgain(t *testing.T) {
 	cached := filepath.Join(cacheRoot(), "scan-1.0.0", "scan")
 	writeFile(t, filepath.Dir(cached), "scan", "swapped")
 
-	got, err := releaseFile(context.Background(), "scan", entryFor(files), "scan")
+	got, err := releaseFile(context.Background(), "scan", entryFor(files), "scan", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func TestAFileThatNeverMatchesIsAnErrorAndIsDeleted(t *testing.T) {
 	fd := serveDownloads(t, map[string]string{"scan": "doctored"})
 	entry := entryFor(map[string]string{"scan": "binary"})
 
-	_, err := releaseFile(context.Background(), "scan", entry, "scan")
+	_, err := releaseFile(context.Background(), "scan", entry, "scan", true)
 	if err == nil || !strings.Contains(err.Error(), "tools.lock pins "+digestOf("binary")) {
 		t.Fatalf("a file that does not match its pin was accepted, or the error is vague: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestAFailedDownloadLeavesNoPartialFileAtTheDestination(t *testing.T) {
 	dir := filepath.Join(cacheRoot(), "scan-1.0.0")
 	writeFile(t, dir, "scan", "swapped")
 
-	if _, err := releaseFile(context.Background(), "scan", entryFor(map[string]string{"scan": "binary"}), "scan"); err == nil {
+	if _, err := releaseFile(context.Background(), "scan", entryFor(map[string]string{"scan": "binary"}), "scan", true); err == nil {
 		t.Fatal("a file that does not match its pin was accepted")
 	}
 	requireOnlyFiles(t, dir)
@@ -180,7 +181,7 @@ func TestAFileWithoutAPinnedDigestIsAnErrorAndNothingIsDownloaded(t *testing.T) 
 	otherVersion := LockEntry{Repo: "o/r", Version: "1.0.0", SHA256: map[string]string{"v0.9.0/scan": digestOf("binary")}}
 
 	for name, entry := range map[string]LockEntry{"no digests": missing, "malformed": malformed, "older version": otherVersion} {
-		_, err := releaseFile(context.Background(), "scan", entry, "scan")
+		_, err := releaseFile(context.Background(), "scan", entry, "scan", true)
 		if err == nil || !strings.Contains(err.Error(), "refresh-digests") {
 			t.Errorf("%s: error = %v, want a refusal that names scanctl refresh-digests", name, err)
 		}
@@ -192,7 +193,7 @@ func TestAFileWithoutAPinnedDigestIsAnErrorAndNothingIsDownloaded(t *testing.T) 
 
 func TestAFileTheReleaseDoesNotHoldIsAnErrorNamingTheURL(t *testing.T) {
 	serveDownloads(t, map[string]string{"other": "x"})
-	_, err := releaseFile(context.Background(), "scan", entryFor(map[string]string{"scan": "binary"}), "scan")
+	_, err := releaseFile(context.Background(), "scan", entryFor(map[string]string{"scan": "binary"}), "scan", true)
 	if err == nil || !strings.Contains(err.Error(), "/o/r/releases/download/v1.0.0/scan: status 404") {
 		t.Fatalf("error = %v, want the download URL and its status", err)
 	}
@@ -203,7 +204,7 @@ func TestAFailedDownloadIsTriedOnceMore(t *testing.T) {
 	fd := serveDownloads(t, files)
 	fd.failures = 1
 
-	got, err := releaseFile(context.Background(), "scan", entryFor(files), "scan")
+	got, err := releaseFile(context.Background(), "scan", entryFor(files), "scan", true)
 	if err != nil {
 		t.Fatalf("a download that failed once was not tried again: %v", err)
 	}
@@ -216,7 +217,7 @@ func TestADownloadThatFailsTwiceIsAnErrorAndLeavesNoFile(t *testing.T) {
 	fd := serveDownloads(t, map[string]string{"scan": "binary"})
 	fd.failures = 2
 
-	_, err := releaseFile(context.Background(), "scan", entryFor(map[string]string{"scan": "binary"}), "scan")
+	_, err := releaseFile(context.Background(), "scan", entryFor(map[string]string{"scan": "binary"}), "scan", true)
 	if err == nil || !strings.Contains(err.Error(), "status 502") {
 		t.Fatalf("error = %v, want the second failure's status", err)
 	}
@@ -227,7 +228,7 @@ func TestAPinWithoutARepoIsAnError(t *testing.T) {
 	fd := serveDownloads(t, nil)
 	entry := entryFor(map[string]string{"scan": "binary"})
 	entry.Repo = ""
-	if _, err := releaseFile(context.Background(), "scan", entry, "scan"); err == nil {
+	if _, err := releaseFile(context.Background(), "scan", entry, "scan", true); err == nil {
 		t.Fatal("a tool pinned without a repo was fetched")
 	}
 	if fd.downloads != 0 {
@@ -238,11 +239,35 @@ func TestAPinWithoutARepoIsAnError(t *testing.T) {
 func TestADownloadCarriesNoToken(t *testing.T) {
 	files := map[string]string{"scan": "binary"}
 	fd := serveDownloads(t, files)
-	if _, err := releaseFile(context.Background(), "scan", entryFor(files), "scan"); err != nil {
+	if _, err := releaseFile(context.Background(), "scan", entryFor(files), "scan", true); err != nil {
 		t.Fatal(err)
 	}
 	if fd.downloads != 1 || fd.auth != "" {
 		t.Errorf("%d download(s) with Authorization %q, want one with none", fd.downloads, fd.auth)
+	}
+}
+
+func TestOfflineOnlyACachedFileThatMatchesItsPinIsUsed(t *testing.T) {
+	files := map[string]string{"scan": "binary"}
+	fd := serveDownloads(t, files)
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: sameFile("scan")}})
+	lock := Lock{Tools: map[string]LockEntry{"scan": entryFor(files)}}
+	dir := filepath.Join(cacheRoot(), "scan-1.0.0")
+
+	if _, err := ReleaseBin(context.Background(), lock, "scan", true); !errors.Is(err, ErrNotCached) || err.Error() != "offline, not in the cache" {
+		t.Errorf("absent: error = %v, want ErrNotCached", err)
+	}
+	writeFile(t, dir, "scan", "swapped")
+	if _, err := ReleaseBin(context.Background(), lock, "scan", true); !errors.Is(err, ErrNotCached) {
+		t.Errorf("mismatched: error = %v, want ErrNotCached", err)
+	}
+	requireOnlyFiles(t, dir, "scan")
+	writeFile(t, dir, "scan", "binary")
+	if bin, err := ReleaseBin(context.Background(), lock, "scan", true); err != nil || bin != filepath.Join(dir, "scan") {
+		t.Errorf("cached: %q, %v", bin, err)
+	}
+	if fd.downloads != 0 {
+		t.Errorf("%d download(s) offline", fd.downloads)
 	}
 }
 

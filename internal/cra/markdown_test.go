@@ -65,6 +65,31 @@ func TestMarkdownEmptyReport(t *testing.T) {
 	}
 }
 
+// An unknown list is said whenever it is unknown: exploited findings from the other list do not make it complete.
+func TestMarkdownWarnsOfAnUnknownListBesideExploitedFindings(t *testing.T) {
+	r := &Report{KEVKnown: true, Findings: []Finding{{ID: "CVE-1", Exploited: true}}}
+	for lang, want := range map[string]string{
+		"en": "Only part of the check ran: the EUVD list could not be fetched, so other findings may be exploited too.",
+		"fr": "Vérification incomplète : la récupération de la liste EUVD a échoué",
+	} {
+		var b bytes.Buffer
+		Markdown(&b, r, lang, "T", "")
+		if !strings.Contains(b.String(), want) || !strings.Contains(b.String(), "**CVE-1**") {
+			t.Errorf("%s:\n%s", lang, b.String())
+		}
+	}
+}
+
+// A checklist reason is printed under its item.
+func TestMarkdownPrintsTheReasonOfAStatus(t *testing.T) {
+	r := &Report{Checklist: []ChecklistItem{{Text: "Contact.", Source: "Art. 13(17)", Status: StatusPartlyFound, Reason: "Why."}}}
+	var b bytes.Buffer
+	Markdown(&b, r, "en", "T", "")
+	if !strings.Contains(b.String(), "- **Partly found**: Contact. (Art. 13(17))\n  - Why.\n") {
+		t.Errorf("\n%s", b.String())
+	}
+}
+
 func TestMarkdownEscapesSBOMText(t *testing.T) {
 	var b bytes.Buffer
 	r := &Report{ProductName: "x](http://evil)<b>", Findings: []Finding{{ID: "A\nB", Exploited: true}}}

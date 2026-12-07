@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"debug/buildinfo"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -329,42 +330,53 @@ var hostOS, hostArch = runtime.GOOS, runtime.GOARCH
 // (a .tar.gz). The check and extraction run once per tool version per process.
 func releaseEnsure(tool string) func(context.Context, LockEntry, string) (string, error) {
 	return func(ctx context.Context, e LockEntry, _ string) (string, error) {
-		rt, ok := releaseTools[tool]
-		if !ok {
-			return "", fmt.Errorf("%s: not a release tool", tool)
-		}
-		name := rt.asset(e.Version, hostOS, hostArch)
-		if name == "" {
-			return "", fmt.Errorf("%s: release scanners are pinned for linux and darwin on amd64 and arm64, not %s/%s", tool, hostOS, hostArch)
-		}
-		return checkedOnce(tool, e, func() (string, error) {
-			file, err := releaseFile(ctx, tool, e, name)
-			if err != nil {
-				return "", err
-			}
-			if rt.bin == "" {
-				if err := os.Chmod(file, 0o755); err != nil { // #nosec G302 -- a scanner binary must be executable
-					return "", err
-				}
-				return file, nil
-			}
-			dest := filepath.Join(filepath.Dir(file), hostOS+"-"+hostArch, tool)
-			if err := extractTarGz(file, rt.bin, dest); err != nil {
-				return "", err
-			}
-			return dest, nil
-		})
+		return releaseBin(ctx, tool, e, true)
 	}
 }
 
+// releaseBin is the binary releaseEnsure returns; without fetch it comes from
+// the cache alone (see releaseFile).
+func releaseBin(ctx context.Context, tool string, e LockEntry, fetch bool) (string, error) {
+	rt, ok := releaseTools[tool]
+	if !ok {
+		return "", fmt.Errorf("%s: not a release tool", tool)
+	}
+	name := rt.asset(e.Version, hostOS, hostArch)
+	if name == "" {
+		return "", fmt.Errorf("%s: release scanners are pinned for linux and darwin on amd64 and arm64, not %s/%s", tool, hostOS, hostArch)
+	}
+	return checkedOnce(tool, e, func() (string, error) {
+		file, err := releaseFile(ctx, tool, e, name, fetch)
+		if err != nil {
+			return "", err
+		}
+		if rt.bin == "" {
+			if err := os.Chmod(file, 0o755); err != nil { // #nosec G302 -- a scanner binary must be executable
+				return "", err
+			}
+			return file, nil
+		}
+		dest := filepath.Join(filepath.Dir(file), hostOS+"-"+hostArch, tool)
+		if err := extractTarGz(file, rt.bin, dest); err != nil {
+			return "", err
+		}
+		return dest, nil
+	})
+}
+
 // ReleaseBin returns the path of the pinned release binary of tool (trivy,
-// osv-scanner, syft, ...), fetched and checked as releaseEnsure does.
-func ReleaseBin(ctx context.Context, lock Lock, tool string) (string, error) {
+// osv-scanner, syft, ...), fetched and checked as releaseEnsure does. Offline,
+// only a cached file whose sha256 matches the pin is used, and any other is
+// ErrNotCached.
+func ReleaseBin(ctx context.Context, lock Lock, tool string, offline bool) (string, error) {
 	entry, err := lock.Entry(tool)
 	if err != nil {
 		return "", err
 	}
-	bin, err := releaseEnsure(tool)(ctx, entry, "")
+	bin, err := releaseBin(ctx, tool, entry, !offline)
+	if errors.Is(err, ErrNotCached) {
+		return "", err
+	}
 	if err != nil {
 		return "", fmt.Errorf("%s fetch: %w", tool, err)
 	}

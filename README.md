@@ -413,14 +413,17 @@ of contracts' README.
 Cyber Resilience Act (CRA): the known vulnerabilities of the product, which of
 them are listed as actively exploited, the gaps of its SBOM, its security
 policy files, and the CRA checklist with each item's citation and status
-(found, gap, or not checkable by a scan). It gives no compliance verdict, has
-no config file and no gate floor, and records or sends nothing. The report
-always ends with a link to Ukemi.
+(found, partly found, gap, or not checkable by a scan, with the reason when
+the status alone does not say it). It gives no compliance verdict, has no
+config file and no gate floor, and records or sends nothing. The report always
+ends with a link to Ukemi.
 
 - Input: a directory or an image reference goes to syft, which writes a
-  CycloneDX SBOM; a file that starts as JSON or XML is read as an SBOM
-  (CycloneDX 1.4 to 1.6, SPDX 2.3, JSON); any other file goes to syft too (an
-  image archive). `-sbom <file>` writes the SBOM the scan used.
+  CycloneDX 1.6 SBOM; a file that starts as JSON or XML is read as an SBOM
+  (CycloneDX 1.4 to 1.7, SPDX 2.3, JSON); any other file goes to syft too (an
+  image archive). An input that is not on disk is an image reference, unless it
+  starts with `.`, `/` or `~` or its first folder exists: that is a missing
+  file, and exit 2. `-sbom <file>` writes the SBOM the scan used.
 - Matching: trivy (`trivy sbom`) and osv-scanner (`scan source -L`) each match
   the one SBOM against a database kept under the cache (`SCANCTL_CACHE`, its
   `trivy` and `osv` folders). osv-scanner runs with its offline database, so
@@ -428,27 +431,45 @@ always ends with a link to Ukemi.
   and advisory (an ID and its aliases), withdrawn advisories are left out, and
   they are sorted exploited first, then by severity.
 - Exploited: the CISA KEV and ENISA EUVD lists, and the FIRST EPSS score of
-  each CVE, are kept in the cache's `feeds` folder and read again once a day.
+  each CVE, are kept in the cache's `feeds` folder and read again once a day
+  (a copy dated in the future is read again at once). Each list is shown with
+  the time its copy was fetched, its age, and why it was not refreshed.
 - Security policy (directory input): `SECURITY.md` at the root, in `.github/`
   or in `docs/`, and `.well-known/security.txt` or `security.txt`, checked
   against RFC 9116. `-domain <host>` also reads
   `https://<host>/.well-known/security.txt`. The policy item is found with a
-  `SECURITY.md` or a security.txt `Policy` field, the contact item with a
-  security.txt `Contact` field.
+  `SECURITY.md` that is not blank or a security.txt `Policy` field. A
+  security.txt `Contact` field makes the contact item partly found: the single
+  point of contact for users (Art. 13(17)) is not checkable by a scan. When the
+  domain asked for is not read (offline, or unreachable), an item no file
+  shows is not checkable by a scan, never a gap.
 - Unknown is never none: a matcher that did not run and a list with no usable
   copy are listed with their reason under "Vulnerability matchers", and the
-  report says that no exploited finding is then no evidence.
+  report says that the exploited findings are then incomplete.
 - `-lang fr` writes the report in French. `-json <file>` writes it as JSON,
   `-sarif <file>` as one SARIF run named `scanctl-cra`: an exploited finding at
   level `error`, any other finding at `warning`, a checklist gap at `note` with
-  its citation on EUR-Lex as its rule's `helpUri`.
-- Exit code: 0 once the report is written; 1 with `-fail-on-exploited` and an
-  exploited finding; 2 on a usage error, an input that cannot be read, or when
-  no matcher ran.
+  its citation on EUR-Lex as its rule's `helpUri`. Code scanning shows no
+  result without a location, so each result points at line 1 of the SBOM file
+  `-sbom` wrote, else of the input on disk, else at `image/<reference>`; a
+  relative path stays relative to the repository root, an absolute one is a
+  `file://` URI.
+- The Markdown report is printed first, then the files are written.
+- Exit code: 0 once the report is written; 2 on a usage error, an input that
+  cannot be read, when no matcher ran, or a file that cannot be written. With
+  `-fail-on-exploited`: 1 when a finding is exploited, and 2 when none is but
+  the KEV or EUVD list could not be read, since the check could not complete.
 
-`-offline` reads only the cache: no scanner database, list or security.txt is
-fetched (trivy with `--skip-db-update --offline-scan`, osv-scanner with
-`--offline`). Run once online first to fill it. The size of the first download
+`-offline` reads only the cache: no scanner, scanner database, list or
+security.txt is fetched. A scanner is used only when the cached release file
+matches the sha256 tools.lock pins; any other matcher is not run (offline, not
+in the cache). trivy runs with `--skip-db-update --offline-scan`, osv-scanner
+with `--offline`. Offline, an image is read only from disk: an archive made by
+`docker save -o image.tar <ref>` or `podman save`, or an OCI layout folder
+(syft `--from docker-archive,oci-archive,oci-dir`), never from a registry or a
+daemon, which pulls an image it lacks. An image reference with `-offline` is
+exit 2, and its message gives the `docker save` command. syft never checks for
+its own update. Run once online first to fill the cache. The size of the first download
 (the scanners, trivy's database, osv-scanner's database of the ecosystems the
 SBOM holds, and the lists) is not measured.
 

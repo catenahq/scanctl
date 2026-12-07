@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -157,7 +158,7 @@ func TestScanGolden(t *testing.T) {
 			continue
 		}
 		golden(t, "scan/report.json", indented(t, r))
-		golden(t, "scan/report.sarif", indented(t, SARIF(r, lang)))
+		golden(t, "scan/report.sarif", indented(t, SARIF(r, lang, "sbom.cdx.json")))
 
 		var ids []string
 		for _, f := range r.Findings {
@@ -169,8 +170,16 @@ func TestScanGolden(t *testing.T) {
 		if r.ExploitedCount != 2 || !r.KEVKnown || !r.EUVDKnown || r.KEVAsOf != "2026-12-06T09:30:00Z" || r.EUVDAsOf != "2026-12-07T12:00:00Z" {
 			t.Errorf("exploited %d, kev %v %s, euvd %v %s", r.ExploitedCount, r.KEVKnown, r.KEVAsOf, r.EUVDKnown, r.EUVDAsOf)
 		}
-		if s := statuses(r); s["cvd_policy"] != StatusFound || s["contact"] != StatusFound || s["no_known_vulns"] != StatusGap || s["vuln_record"] != StatusNotCheckable {
+		if s := statuses(r); s["cvd_policy"] != StatusFound || s["contact"] != StatusPartlyFound || s["no_known_vulns"] != StatusGap || s["vuln_record"] != StatusNotCheckable {
 			t.Errorf("statuses = %v", s)
+		}
+		for _, m := range r.Matchers[2:] {
+			if !m.Ran || m.FetchedAt != "2026-12-07T12:00:00Z" || m.AgeHours == nil || *m.AgeHours != 0 || m.Reason != "" {
+				t.Errorf("feed %+v, want a fresh copy and its time", m)
+			}
+		}
+		if m := r.Matchers[2]; m.AsOf != "2026-12-06T09:30:00Z" {
+			t.Errorf("KEV as of %q, want the catalogue's date", m.AsOf)
 		}
 	}
 }
@@ -232,6 +241,11 @@ func TestScanOfflineWithNoCacheSaysTheFeedsWereNotChecked(t *testing.T) {
 	}
 	if len(r.SecurityPolicies) != 1 || r.SecurityPolicies[0].Found || !strings.Contains(r.SecurityPolicies[0].Reason, "offline") {
 		t.Errorf("policies = %+v, want the domain not fetched offline", r.SecurityPolicies)
+	}
+	for _, c := range r.Checklist[4:6] {
+		if c.Status != StatusNotCheckable || !strings.Contains(c.Reason, "The security.txt of the domain was not read: offline") {
+			t.Errorf("%s: %s %q, want not checkable with the reason", c.ID, c.Status, c.Reason)
+		}
 	}
 	var md bytes.Buffer
 	ScanMarkdown(&md, r, "en")
@@ -299,8 +313,109 @@ func TestScanLintsTheSecurityTxtOfTheDirectory(t *testing.T) {
 		!strings.Contains(got, "error: Le fichier n'a pas de champ Expires") || strings.Contains(got, "text/plain") {
 		t.Errorf("policy %+v, findings:\n%s", p, got)
 	}
-	if s := statuses(r); s["cvd_policy"] != StatusGap || s["contact"] != StatusFound {
+	if s := statuses(r); s["cvd_policy"] != StatusGap || s["contact"] != StatusPartlyFound {
 		t.Errorf("statuses = %v: a Contact field and no policy", s)
+	}
+	if c := r.Checklist[5]; c.ID != "contact" || !strings.Contains(c.Reason, "Contact de sécurité trouvé ; le point de contact unique") {
+		t.Errorf("contact %+v, want the part a scan cannot check", c)
+	}
+}
+
+func TestScanCountsOnlyASecurityMdThatIsNotBlank(t *testing.T) {
+	trivy, _ := matcher(t, "trivy.json", 0)
+	r, err := Scan(context.Background(), options(t, writeTree(t, map[string]string{"SECURITY.md": " \n\t\n", "docs/SECURITY.md": ""}), trivy, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := statuses(r); s["cvd_policy"] != StatusGap || r.SecurityPolicies[0].Found || r.SecurityPolicies[0].Reason != "docs/SECURITY.md is empty" {
+		t.Errorf("statuses %v, policy %+v", s, r.SecurityPolicies[0])
+	}
+}
+
+// A domain asked for and not read leaves the items it would show not checkable, never a gap.
+func TestScanOfADirectoryWithAnUnreadDomainHasNoPolicyGap(t *testing.T) {
+	trivy, _ := matcher(t, "trivy.json", 0)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	srv.Close()
+	for name, o := range map[string]Options{"offline": options(t, t.TempDir(), trivy, ""), "unreachable": options(t, t.TempDir(), trivy, "")} {
+		o.Domain, o.Offline = addr, name == "offline"
+		r, err := Scan(context.Background(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range r.Checklist[4:6] {
+			if c.Status != StatusNotCheckable || !strings.HasPrefix(c.Reason, "The security.txt of the domain was not read: ") {
+				t.Errorf("%s: %s %s %q", name, c.ID, c.Status, c.Reason)
+			}
+		}
+	}
+}
+
+func TestScanOfAMissingPathIsAnErrorAndAnImageGoesToSyft(t *testing.T) {
+	trivy, _ := matcher(t, "trivy.json", 0)
+	for _, input := range []string{"./none.json", "../none", "/none/sbom.json", "~/sbom.json", "testdata/none.json"} {
+		o := options(t, input, trivy, "")
+		o.SBOM = func(context.Context, string, string) error { return errors.New("syft must not run for a path") }
+		if _, err := Scan(context.Background(), o); !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "no such file or directory") {
+			t.Errorf("%s: err = %v", input, err)
+		}
+	}
+	for _, input := range []string{"alpine", "ghcr.io/acme/app:1.0", "registry.example:5000/acme/app@sha256:" + strings.Repeat("a", 64)} {
+		o := options(t, input, trivy, "")
+		var got string
+		sbom := o.SBOM
+		o.SBOM = func(ctx context.Context, source, out string) error { got = source; return sbom(ctx, source, out) }
+		if _, err := Scan(context.Background(), o); err != nil || got != input {
+			t.Errorf("%s: syft got %q, err %v", input, got, err)
+		}
+	}
+}
+
+func TestScanOfflineReadsAnImageOnlyFromDisk(t *testing.T) {
+	trivy, _ := matcher(t, "trivy.json", 0)
+	o := options(t, "ghcr.io/acme/app:1.0", trivy, "")
+	o.Offline = true
+	o.SBOM = func(context.Context, string, string) error {
+		return errors.New("syft must not run offline for an image reference")
+	}
+	_, err := Scan(context.Background(), o)
+	if err == nil || !strings.Contains(err.Error(), "offline scans read an image saved to disk") ||
+		!strings.Contains(err.Error(), "docker save -o image.tar ghcr.io/acme/app:1.0") {
+		t.Errorf("err = %v", err)
+	}
+	archive := filepath.Join(t.TempDir(), "image.tar")
+	if err := os.WriteFile(archive, []byte("\x00tar"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o = options(t, archive, trivy, "")
+	o.Offline = true
+	if _, err := Scan(context.Background(), o); err != nil {
+		t.Errorf("an image archive offline: %v", err)
+	}
+}
+
+func TestScanOfflineSaysTheFeedsAreCachedCopies(t *testing.T) {
+	trivy, _ := matcher(t, "trivy.json", 0)
+	o := options(t, "testdata/scan/sbom.cdx.json", trivy, "")
+	o.Now = scanNow.Add(-5 * time.Hour)
+	if _, err := Scan(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	o.Now, o.Offline, o.Lang = scanNow, true, "fr"
+	r, err := Scan(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range r.Matchers[2:] {
+		if !m.Ran || m.FetchedAt != "2026-12-07T07:00:00Z" || *m.AgeHours != 5 || m.Reason != "hors ligne, non actualisée" {
+			t.Errorf("feed %+v", m)
+		}
+	}
+	var md bytes.Buffer
+	ScanMarkdown(&md, r, "fr")
+	if want := "- CISA KEV : copie récupérée le 2026-12-07T07:00:00Z, âge 5 h (hors ligne, non actualisée)."; !strings.Contains(md.String(), want) {
+		t.Errorf("Markdown lacks %q:\n%s", want, md.String())
 	}
 }
 
@@ -320,7 +435,7 @@ func TestScanReadsTheSecurityTxtOfTheDomain(t *testing.T) {
 	if len(r.SecurityPolicies) != 1 || !r.SecurityPolicies[0].Found || r.SecurityPolicies[0].URL != srv.URL+"/.well-known/security.txt" {
 		t.Errorf("policies = %+v", r.SecurityPolicies)
 	}
-	if s := statuses(r); s["cvd_policy"] != StatusFound || s["contact"] != StatusFound {
+	if s := statuses(r); s["cvd_policy"] != StatusFound || s["contact"] != StatusPartlyFound {
 		t.Errorf("statuses = %v", s)
 	}
 	o.Domain = "a/b"
@@ -390,15 +505,37 @@ func TestSARIFLevelsAndCitations(t *testing.T) {
 	}
 	r.Checklist[0].Status = StatusGap
 	r.Checklist[1].Status = StatusFound
-	run := SARIF(r, "fr").Runs[0]
+	run := SARIF(r, "fr", "sbom.cdx.json").Runs[0]
 	var levels []string
 	for _, res := range run.Results {
 		levels = append(levels, res.RuleID+"="+res.Level)
+		if len(res.Locations) != 1 || res.Locations[0].PhysicalLocation.ArtifactLocation.URI != "sbom.cdx.json" {
+			t.Errorf("%s: locations %+v, want the artifact", res.RuleID, res.Locations)
+		}
 	}
 	if got := strings.Join(levels, " "); run.Tool.Driver.Name != "scanctl-cra" || got != "CVE-1=error CVE-2=warning CVE-2=warning vuln_record=note" {
 		t.Errorf("%s: %s", run.Tool.Driver.Name, got)
 	}
 	if rules := run.Tool.Driver.Rules; len(rules) != 3 || rules[2].HelpURI != "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I" {
 		t.Errorf("rules = %+v", rules)
+	}
+}
+
+func TestArtifactURI(t *testing.T) {
+	abs, err := filepath.Abs("testdata/scan/sbom.cdx.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ input, sbomOut, want string }{
+		{"testdata/scan/sbom.cdx.json", "", "testdata/scan/sbom.cdx.json"},
+		{"./testdata/scan/", "", "testdata/scan"},
+		{abs, "", "file://" + filepath.ToSlash(abs)},
+		{"alpine:3.21", "", "image/alpine:3.21"},
+		{"alpine:3.21", "out/my sbom.json", "out/my%20sbom.json"},
+		{"testdata", "a:b.json", "./a:b.json"},
+	} {
+		if got := ArtifactURI(c.input, c.sbomOut); got != c.want {
+			t.Errorf("ArtifactURI(%q, %q) = %q, want %q", c.input, c.sbomOut, got, c.want)
+		}
 	}
 }

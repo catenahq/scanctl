@@ -198,7 +198,7 @@ func TestNewToolsApplies(t *testing.T) {
 func TestReleaseBinNeedsAPinnedReleaseTool(t *testing.T) {
 	lock := Lock{Tools: map[string]LockEntry{"semgrep": {Version: "1"}}}
 	for _, tool := range []string{"trivy", "semgrep"} {
-		if bin, err := ReleaseBin(context.Background(), lock, tool); err == nil || !strings.Contains(err.Error(), tool) {
+		if bin, err := ReleaseBin(context.Background(), lock, tool, false); err == nil || !strings.Contains(err.Error(), tool) {
 			t.Errorf("%s: bin %q, err %v; want an error naming the tool", tool, bin, err)
 		}
 	}

@@ -50,15 +50,17 @@ func TestScanWithTheReleaseScanners(t *testing.T) {
 		Lang:      "en",
 		CacheRoot: root,
 		Now:       time.Now(),
-		Bin:       func(ctx context.Context, tool string) (string, error) { return runner.ReleaseBin(ctx, lock, tool) },
-		SBOM: func(ctx context.Context, source, out string) error {
-			return runner.GenerateSBOM(ctx, source, lock, out)
-		},
-		Feeds: feeds,
-		HTTP:  http.DefaultClient,
+		Feeds:     feeds,
+		HTTP:      http.DefaultClient,
 	}
 	for _, offline := range []bool{false, true} {
 		o.Offline = offline
+		o.Bin = func(ctx context.Context, tool string) (string, error) {
+			return runner.ReleaseBin(ctx, lock, tool, offline)
+		}
+		o.SBOM = func(ctx context.Context, source, out string) error {
+			return runner.GenerateSBOM(ctx, source, lock, out, offline)
+		}
 		r, err := Scan(context.Background(), o)
 		if err != nil {
 			t.Fatalf("offline %v: %v", offline, err)

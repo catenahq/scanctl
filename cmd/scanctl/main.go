@@ -128,15 +128,19 @@ run flags:
   -no-gate         scan and report but always exit 0
 
 cra flags:
-  -offline         read only the cache: no scanner database, feed or
-                   security.txt is fetched
+  -offline         read only the cache: no scanner, scanner database, feed or
+                   security.txt is fetched; an image is read only from disk
+                   (docker save -o image.tar <ref>, podman save, or an OCI
+                   layout folder), and an image reference is exit 2
   -domain string   also read https://<domain>/.well-known/security.txt
   -lang string     language of the report, "en" or "fr" (default "en")
   -json string     write the report as JSON to this path
   -sarif string    write the report as SARIF to this path
   -sbom string     write the SBOM the scan used to this path
   -fail-on-exploited
-                   exit 1 when a finding is listed as actively exploited
+                   exit 1 when a finding is listed as actively exploited;
+                   when none is and the KEV or EUVD list could not be read,
+                   exit 2: the check could not complete
   -lock string     path to tools.lock (default: embedded copy)
 
 upload (optional, via scanctl.yml + env): findings -> DefectDojo
@@ -502,7 +506,7 @@ func sbomStep(ctx context.Context, cfg config.Config, lock runner.Lock, root, sb
 		defer os.Remove(path)
 	}
 	start := time.Now()
-	err := runner.GenerateSBOM(ctx, root, lock, path)
+	err := runner.GenerateSBOM(ctx, root, lock, path, false)
 	printTimings("", []runner.Timing{{Step: "sbom", Duration: time.Since(start)}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "warning: sbom:", err)

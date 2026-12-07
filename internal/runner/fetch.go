@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,6 +33,10 @@ const maxArtifactBytes = 1 << 30 // 1 GiB
 
 // githubDownload is the base URL release files are downloaded from.
 var githubDownload = "https://github.com"
+
+// ErrNotCached is a pinned release file the cache does not hold, when nothing
+// may be downloaded.
+var ErrNotCached = errors.New("offline, not in the cache")
 
 // sha256Rx is a digest as tools.lock spells it.
 var sha256Rx = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -136,8 +141,10 @@ func fileSHA256(p string) (string, error) {
 // or does not match is downloaded afresh into a temporary file, which replaces
 // it by rename once its hash matches, so a running scanner never sees a partial
 // file. A second mismatch is an error and leaves no file at the destination. A
-// download that fails is tried once more (downloadRetried).
-func releaseFile(ctx context.Context, tool string, e LockEntry, name string) (string, error) {
+// download that fails is tried once more (downloadRetried). Without fetch,
+// nothing is downloaded: a file that is absent or does not match is
+// ErrNotCached and stays as it is.
+func releaseFile(ctx context.Context, tool string, e LockEntry, name string, fetch bool) (string, error) {
 	if e.Repo == "" {
 		return "", fmt.Errorf("%s: tools.lock pins no repo", tool)
 	}
@@ -149,10 +156,14 @@ func releaseFile(ctx context.Context, tool string, e LockEntry, name string) (st
 	dest := filepath.Join(cacheRoot(), tool+"-"+e.Version, name)
 	got := ""
 	downloads := 2
-	if sum, err := fileSHA256(dest); err == nil {
-		if sum == want {
-			return dest, nil
-		}
+	sum, err := fileSHA256(dest)
+	if err == nil && sum == want {
+		return dest, nil
+	}
+	if !fetch {
+		return "", ErrNotCached
+	}
+	if err == nil {
 		got = sum
 		_ = os.Remove(dest)
 		downloads = 1

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package sbom reads CycloneDX 1.4-1.6 and SPDX 2.3 JSON documents into a flat component list.
+// Package sbom reads CycloneDX 1.4-1.7 and SPDX 2.3 JSON documents into a flat component list.
 package sbom
 
 import (
@@ -15,7 +15,7 @@ var (
 	ErrXML                = errors.New("XML SBOMs are not supported: export the SBOM as JSON")
 	ErrNotJSON            = errors.New("the file is not valid JSON")
 	ErrUnknownFormat      = errors.New("the file is not a CycloneDX or SPDX JSON document")
-	ErrUnsupportedVersion = errors.New("unsupported spec version: CycloneDX 1.4 to 1.6 and SPDX 2.3 are supported")
+	ErrUnsupportedVersion = errors.New("unsupported spec version: CycloneDX 1.4 to 1.7 and SPDX 2.3 are supported")
 	ErrTooManyComponents  = errors.New("the SBOM has more than 100000 components, or components nested more than 10 levels deep")
 )
 
@@ -137,7 +137,7 @@ func Parse(data []byte) (*SBOM, error) {
 	switch {
 	case probe.BomFormat == "CycloneDX":
 		switch probe.SpecVersion {
-		case "1.4", "1.5", "1.6":
+		case "1.4", "1.5", "1.6", "1.7":
 			return parseCycloneDX(data)
 		}
 		return nil, ErrUnsupportedVersion

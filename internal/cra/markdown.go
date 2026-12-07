@@ -22,6 +22,7 @@ var markdownTexts = map[string]map[string]string{
 		"h.exploited":    "Actively exploited vulnerabilities",
 		"exploited.none": "None of the matched vulnerabilities is listed as actively exploited.",
 		"exploited.gap":  "None found, but %s could not be fetched, so this is not evidence that there are none.",
+		"exploited.part": "Only part of the check ran: %s could not be fetched, so other findings may be exploited too.",
 		"more":           "- and %d more.",
 		"lists.both":     "the KEV and EUVD lists",
 		"lists.kev":      "the KEV list",
@@ -46,6 +47,9 @@ var markdownTexts = map[string]map[string]string{
 		"h.matchers":     "Vulnerability matchers",
 		"matcher.ran":    "%s: ran.",
 		"matcher.not":    "%s: not run, %s.",
+		"feed.copy":      "%s: copy fetched %s, %d h old.",
+		"feed.note":      "%s: copy fetched %s, %d h old (%s).",
+		"feed.offline":   "offline, not refreshed",
 		"h.policy":       "Security policy",
 		"policy.found":   "Security policy file read from %s.",
 		"policy.none":    "No security policy file was read: %s.",
@@ -53,12 +57,16 @@ var markdownTexts = map[string]map[string]string{
 		"policy.no.find": "No problems found in the file.",
 		"policy.no.md":   "no SECURITY.md at the root, in .github/ or in docs/",
 		"policy.no.txt":  "no security.txt in .well-known/ or at the root",
+		"policy.empty":   "%s is empty",
 		"policy.offline": "offline, %s was not fetched",
 		"policy.absent":  "%s answered without the file",
 		"policy.unreach": "%s could not be reached",
 		"status.found":   "Found",
+		"status.partly":  "Partly found",
 		"status.gap":     "Gap",
 		"status.unknown": "Not checkable by a scan",
+		"reason.contact": "Security contact found; the single point of contact for users (Art. 13(17)) is not checkable by a scan.",
+		"reason.domain":  "The security.txt of the domain was not read: %s.",
 		"legal":          "This report is not legal advice.",
 		"title":          "CRA scan",
 		"closing":        "Track these results and the rest of the checklist in Ukemi: " + ukemiURL,
@@ -69,6 +77,7 @@ var markdownTexts = map[string]map[string]string{
 		"h.exploited":    "Vulnérabilités activement exploitées",
 		"exploited.none": "Aucune des vulnérabilités trouvées n'est répertoriée comme activement exploitée.",
 		"exploited.gap":  "Aucune trouvée, mais la récupération %s a échoué, ce qui ne prouve pas qu'il n'y en a pas.",
+		"exploited.part": "Vérification incomplète : la récupération %s a échoué, donc d'autres vulnérabilités trouvées peuvent aussi être exploitées.",
 		"more":           "- et %d autres.",
 		"lists.both":     "des listes KEV et EUVD",
 		"lists.kev":      "de la liste KEV",
@@ -93,6 +102,9 @@ var markdownTexts = map[string]map[string]string{
 		"h.matchers":     "Outils de rapprochement des vulnérabilités",
 		"matcher.ran":    "%s : exécuté.",
 		"matcher.not":    "%s : non exécuté, %s.",
+		"feed.copy":      "%s : copie récupérée le %s, âge %d h.",
+		"feed.note":      "%s : copie récupérée le %s, âge %d h (%s).",
+		"feed.offline":   "hors ligne, non actualisée",
 		"h.policy":       "Politique de sécurité",
 		"policy.found":   "Fichier de politique de sécurité lu depuis %s.",
 		"policy.none":    "Aucun fichier de politique de sécurité n'a été lu : %s.",
@@ -100,12 +112,16 @@ var markdownTexts = map[string]map[string]string{
 		"policy.no.find": "Aucun problème trouvé dans le fichier.",
 		"policy.no.md":   "aucun SECURITY.md à la racine, dans .github/ ni dans docs/",
 		"policy.no.txt":  "aucun security.txt dans .well-known/ ni à la racine",
+		"policy.empty":   "%s est vide",
 		"policy.offline": "hors ligne, %s n'a pas été récupéré",
 		"policy.absent":  "%s a répondu sans le fichier",
 		"policy.unreach": "%s n'a pas pu être joint",
 		"status.found":   "Trouvé",
+		"status.partly":  "Trouvé en partie",
 		"status.gap":     "Lacune",
 		"status.unknown": "Non vérifiable par une analyse",
+		"reason.contact": "Contact de sécurité trouvé ; le point de contact unique pour les utilisateurs (art. 13(17)) n'est pas vérifiable par une analyse.",
+		"reason.domain":  "Le security.txt du domaine n'a pas été lu : %s.",
 		"legal":          "Ce rapport ne constitue pas un avis juridique.",
 		"title":          "Analyse CRA",
 		"closing":        "Suivez ces résultats et le reste de la liste de contrôle dans Ukemi : " + ukemiURL,
@@ -116,7 +132,8 @@ var markdownTexts = map[string]map[string]string{
 const ukemiURL = "https://app.ukemi.dev/login?utm_source=scanctl&utm_campaign=cra"
 
 // statusKeys are the keys of the texts of the checklist statuses.
-var statusKeys = map[string]string{StatusFound: "status.found", StatusGap: "status.gap", StatusNotCheckable: "status.unknown"}
+var statusKeys = map[string]string{StatusFound: "status.found", StatusPartlyFound: "status.partly", StatusGap: "status.gap",
+	StatusNotCheckable: "status.unknown"}
 
 func text(lang, key string) string {
 	if lang != "fr" {
@@ -156,17 +173,21 @@ func Markdown(w io.Writer, r *Report, lang, title, closing string) {
 	}
 	pr("### %s", text(lang, "h.exploited"))
 	pr("")
-	switch {
-	case len(hot) > 0:
-		for i, f := range hot {
-			if i == maxListed {
-				pr(text(lang, "more"), len(hot)-maxListed)
-				break
-			}
-			pr("- %s", findingLine(f, lang))
+	for i, f := range hot {
+		if i == maxListed {
+			pr(text(lang, "more"), len(hot)-maxListed)
+			break
 		}
+		pr("- %s", findingLine(f, lang))
+	}
+	switch {
 	case r.KEVKnown && r.EUVDKnown:
-		pr("%s", text(lang, "exploited.none"))
+		if len(hot) == 0 {
+			pr("%s", text(lang, "exploited.none"))
+		}
+	case len(hot) > 0:
+		pr("")
+		pr(text(lang, "exploited.part"), missingSources(r, lang))
 	default:
 		pr(text(lang, "exploited.gap"), missingSources(r, lang))
 	}
@@ -236,6 +257,9 @@ func Markdown(w io.Writer, r *Report, lang, title, closing string) {
 			status = "**" + text(lang, key) + "**: "
 		}
 		pr("- %s%s (%s)", status, md(c.Text, 1000), md(c.Source, 100))
+		if c.Reason != "" {
+			pr("  - %s", md(c.Reason, 300))
+		}
 	}
 	pr("")
 
@@ -243,10 +267,15 @@ func Markdown(w io.Writer, r *Report, lang, title, closing string) {
 		pr("### %s", text(lang, "h.matchers"))
 		pr("")
 		for _, m := range r.Matchers {
-			if m.Ran {
-				pr("- "+text(lang, "matcher.ran"), md(m.Name, 60))
-			} else {
+			switch {
+			case !m.Ran:
 				pr("- "+text(lang, "matcher.not"), md(m.Name, 60), md(m.Reason, 200))
+			case m.AgeHours == nil:
+				pr("- "+text(lang, "matcher.ran"), md(m.Name, 60))
+			case m.Reason == "":
+				pr("- "+text(lang, "feed.copy"), md(m.Name, 60), md(m.FetchedAt, 40), *m.AgeHours)
+			default:
+				pr("- "+text(lang, "feed.note"), md(m.Name, 60), md(m.FetchedAt, 40), *m.AgeHours, md(m.Reason, 200))
 			}
 		}
 		pr("")
