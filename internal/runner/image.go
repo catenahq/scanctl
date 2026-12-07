@@ -124,7 +124,7 @@ func scanImage(ctx context.Context, bin, ignore, ref, prop string, perTag bool, 
 	outPath := outFile.Name()
 	_ = outFile.Close()
 	defer os.Remove(outPath)
-	args := trivyArgs("image", "--quiet", "--format", "sarif",
+	args := TrivyArgs("image", "--quiet", "--format", "sarif",
 		"--ignore-unfixed", "--output", outPath)
 	if ignore != "" {
 		args = append(args, "--ignorefile", ignore)

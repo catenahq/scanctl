@@ -2,4 +2,7 @@ gates: {}
 checks:
   go:
     tools: {go: go.mod}
+  macos:
+    runs-on: macos-26
+    tools: {go: go.mod}
 scan: {}

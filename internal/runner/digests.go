@@ -12,13 +12,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// expectedDigestKey is the sha256 key of tool's release file at version.
-func expectedDigestKey(tool, version string) string {
-	return digestKey(version, releaseTools[tool].asset(version))
+// expectedDigestKeys are the sha256 keys of tool's release files at version,
+// one per platform in releasePlatforms order; a file shared by platforms is
+// listed once.
+func expectedDigestKeys(tool, version string) []string {
+	var keys []string
+	for _, p := range releasePlatforms {
+		key := digestKey(version, releaseTools[tool].asset(version, p[0], p[1]))
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // staleDigests names the release tools l pins whose sha256 map is not exactly
-// the digest of the file of their pinned version, or that pin no repo.
+// the digest of each platform's file of their pinned version, or that pin no
+// repo.
 func staleDigests(l Lock) []string {
 	var stale []string
 	for tool := range releaseTools {
@@ -26,8 +36,9 @@ func staleDigests(l Lock) []string {
 		if !ok {
 			continue
 		}
-		key := expectedDigestKey(tool, e.Version)
-		if e.Repo == "" || len(e.SHA256) != 1 || !sha256Rx.MatchString(e.SHA256[key]) {
+		keys := expectedDigestKeys(tool, e.Version)
+		if e.Repo == "" || len(e.SHA256) != len(keys) ||
+			slices.ContainsFunc(keys, func(k string) bool { return !sha256Rx.MatchString(e.SHA256[k]) }) {
 			stale = append(stale, tool)
 		}
 	}
@@ -54,17 +65,20 @@ func RefreshDigests(ctx context.Context, path string, out io.Writer) error {
 		_, err := fmt.Fprintln(out, "every release file has its digest in", path)
 		return err
 	}
-	sums := map[string]string{}
+	sums := map[string]map[string]string{}
 	for _, tool := range stale {
 		e := lock.Tools[tool]
 		if e.Repo == "" || e.Version == "" {
 			return fmt.Errorf("%s: tools.lock pins no repo or no version", tool)
 		}
-		sum, err := fetchHashed(ctx, releaseURL(e.Repo, expectedDigestKey(tool, e.Version)), io.Discard)
-		if err != nil {
-			return err
+		sums[tool] = map[string]string{}
+		for _, key := range expectedDigestKeys(tool, e.Version) {
+			sum, err := fetchHashed(ctx, releaseURL(e.Repo, key), io.Discard)
+			if err != nil {
+				return err
+			}
+			sums[tool][key] = sum
 		}
-		sums[tool] = sum
 	}
 
 	var doc yaml.Node
@@ -75,7 +89,7 @@ func RefreshDigests(ctx context.Context, path string, out io.Writer) error {
 	for _, tool := range stale {
 		entry := mappingValue(tools, tool)
 		e := lock.Tools[tool]
-		setDigestMap(entry, expectedDigestKey(tool, e.Version), sums[tool])
+		setDigestMap(entry, expectedDigestKeys(tool, e.Version), sums[tool])
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
@@ -91,7 +105,7 @@ func RefreshDigests(ctx context.Context, path string, out io.Writer) error {
 		return err
 	}
 	for _, tool := range stale {
-		fmt.Fprintf(out, "%s %s: 1 file(s) pinned\n", tool, lock.Tools[tool].Version)
+		fmt.Fprintf(out, "%s %s: %d file(s) pinned\n", tool, lock.Tools[tool].Version, len(sums[tool]))
 	}
 	return nil
 }
@@ -106,13 +120,16 @@ func mappingValue(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// setDigestMap sets the sha256 map of the tool mapping entry to {key: sum},
-// replacing the one it holds or adding it after the version line.
-func setDigestMap(entry *yaml.Node, key, sum string) {
-	value := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
-		{Kind: yaml.ScalarNode, Tag: "!!str", Value: sum},
-	}}
+// setDigestMap sets the sha256 map of the tool mapping entry to the sum of each
+// key, in the order of keys, replacing the map it holds or adding it after the
+// version line.
+func setDigestMap(entry *yaml.Node, keys []string, sums map[string]string) {
+	value := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for _, key := range keys {
+		value.Content = append(value.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: sums[key]})
+	}
 	for i := 0; i+1 < len(entry.Content); i += 2 {
 		if entry.Content[i].Value == "sha256" {
 			entry.Content[i+1] = value

@@ -194,6 +194,16 @@ func TestNewToolsApplies(t *testing.T) {
 	}
 }
 
+// A tool tools.lock does not pin, or pins with no release, has no binary.
+func TestReleaseBinNeedsAPinnedReleaseTool(t *testing.T) {
+	lock := Lock{Tools: map[string]LockEntry{"semgrep": {Version: "1"}}}
+	for _, tool := range []string{"trivy", "semgrep"} {
+		if bin, err := ReleaseBin(context.Background(), lock, tool, false); err == nil || !strings.Contains(err.Error(), tool) {
+			t.Errorf("%s: bin %q, err %v; want an error naming the tool", tool, bin, err)
+		}
+	}
+}
+
 func TestEmbeddedLockPinsNewScanners(t *testing.T) {
 	lock, err := LoadLock("../../tools.lock")
 	if err != nil {

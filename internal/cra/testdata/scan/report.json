@@ -1,0 +1,217 @@
+{
+  "format": "cyclonedx",
+  "product_name": "acme-app",
+  "product_version": "2.3.1",
+  "component_count": 3,
+  "quality": {
+    "no_version": 0,
+    "no_purl": 1,
+    "no_supplier": 1,
+    "unchecked": 1,
+    "relationships": 3,
+    "timestamp": "2026-12-07T10:00:00Z",
+    "tool": "syft 1.57.2"
+  },
+  "kev_known": true,
+  "kev_as_of": "2026-12-06T09:30:00Z",
+  "euvd_known": true,
+  "euvd_as_of": "2026-12-07T12:00:00Z",
+  "exploited_count": 2,
+  "findings": [
+    {
+      "id": "CVE-2026-0001",
+      "aliases": [
+        "GHSA-aaaa-bbbb-cccc"
+      ],
+      "summary": "lodash: command injection in template",
+      "severity": "high",
+      "fixed": [
+        "4.17.21"
+      ],
+      "component": {
+        "name": "lodash",
+        "version": "4.17.20",
+        "purl": "pkg:npm/lodash@4.17.20",
+        "supplier": "OpenJS",
+        "licence": ""
+      },
+      "exploited": true,
+      "epss": 0.25
+    },
+    {
+      "id": "CVE-2026-0002",
+      "aliases": [
+        "GHSA-mmmm-mmmm-mmmm"
+      ],
+      "summary": "Prototype pollution in minimist",
+      "severity": "medium",
+      "fixed": [
+        "1.2.6"
+      ],
+      "component": {
+        "name": "minimist",
+        "version": "1.2.5",
+        "purl": "pkg:npm/minimist@1.2.5",
+        "supplier": "substack",
+        "licence": ""
+      },
+      "exploited": true,
+      "epss": null
+    },
+    {
+      "id": "OSV-2026-1",
+      "aliases": [],
+      "summary": "Out-of-bounds read in minimist",
+      "severity": "critical",
+      "fixed": [],
+      "component": {
+        "name": "minimist",
+        "version": "1.2.5",
+        "purl": "pkg:npm/minimist@1.2.5",
+        "supplier": "substack",
+        "licence": ""
+      },
+      "exploited": false,
+      "epss": null
+    },
+    {
+      "id": "CVE-2026-0004",
+      "aliases": [],
+      "summary": "minimist: denial of service",
+      "severity": "low",
+      "fixed": [],
+      "component": {
+        "name": "minimist",
+        "version": "1.2.5",
+        "purl": "pkg:npm/minimist@1.2.5",
+        "supplier": "substack",
+        "licence": ""
+      },
+      "exploited": false,
+      "epss": null
+    }
+  ],
+  "matchers": [
+    {
+      "name": "trivy",
+      "ran": true
+    },
+    {
+      "name": "osv-scanner",
+      "ran": true
+    },
+    {
+      "name": "CISA KEV",
+      "ran": true,
+      "fetched_at": "2026-12-07T12:00:00Z",
+      "age_hours": 0,
+      "as_of": "2026-12-06T09:30:00Z"
+    },
+    {
+      "name": "ENISA EUVD",
+      "ran": true,
+      "fetched_at": "2026-12-07T12:00:00Z",
+      "age_hours": 0
+    },
+    {
+      "name": "FIRST EPSS",
+      "ran": true,
+      "fetched_at": "2026-12-07T12:00:00Z",
+      "age_hours": 0
+    }
+  ],
+  "security_policies": [
+    {
+      "url": "docs/SECURITY.md",
+      "found": true,
+      "linted": false,
+      "findings": []
+    },
+    {
+      "url": ".well-known/security.txt",
+      "found": true,
+      "linted": true,
+      "findings": [
+        {
+          "level": "note",
+          "text": "The file has a Policy field."
+        }
+      ]
+    }
+  ],
+  "checklist": [
+    {
+      "id": "vuln_record",
+      "text": "A written record of the vulnerabilities in your product and in the components it contains, with the third-party information you used, kept with your risk assessment. The SBOM lists the components; it is not this record.",
+      "source": "Annex I, Part II, point 1; Art. 13(7)",
+      "status": "not_checkable"
+    },
+    {
+      "id": "remediate",
+      "text": "A way to fix vulnerabilities without delay, shipping security updates separately from feature updates where technically feasible.",
+      "source": "Annex I, Part II, point 2",
+      "status": "not_checkable"
+    },
+    {
+      "id": "security_testing",
+      "text": "A record of regular security testing and review.",
+      "source": "Annex I, Part II, point 3",
+      "status": "not_checkable"
+    },
+    {
+      "id": "advisories",
+      "text": "Public advisories for fixed vulnerabilities: description, affected products, impact, severity and how to fix.",
+      "source": "Annex I, Part II, point 4",
+      "status": "not_checkable"
+    },
+    {
+      "id": "cvd_policy",
+      "text": "A coordinated vulnerability disclosure policy.",
+      "source": "Annex I, Part II, point 5; Art. 13(8)",
+      "status": "found"
+    },
+    {
+      "id": "contact",
+      "text": "A contact address where people can report vulnerabilities, and a single point of contact that lets users choose how to reach you.",
+      "source": "Annex I, Part II, point 6; Art. 13(17)",
+      "status": "partly_found",
+      "reason": "Security contact found; the single point of contact for users (Art. 13(17)) is not checkable by a scan."
+    },
+    {
+      "id": "secure_updates",
+      "text": "A secure way to distribute security updates without delay and free of charge (unless agreed otherwise with a business user for a tailor-made product), with advisory messages that say what to do. Each security update stays available for 10 years or the rest of the support period, whichever is longer.",
+      "source": "Annex I, Part II, points 7, 8; Art. 13(9)",
+      "status": "not_checkable"
+    },
+    {
+      "id": "no_known_vulns",
+      "text": "Evidence that you ship the product without known exploitable vulnerabilities. Known means listed in public databases or known to you. This needs vulnerability matching and triage, not only an SBOM.",
+      "source": "Annex I, Part I, point 2(a)",
+      "status": "gap"
+    },
+    {
+      "id": "component_reporting",
+      "text": "A process to report vulnerabilities you find in the components you integrate to their maintainers, and to share your fixes.",
+      "source": "Art. 13(6)",
+      "status": "not_checkable"
+    },
+    {
+      "id": "support_period",
+      "text": "A declared support period of at least five years (shorter only if the product is expected to be used for less), with its end month and year shown at purchase.",
+      "source": "Art. 13(8), 13(19)",
+      "status": "not_checkable"
+    },
+    {
+      "id": "enisa_reporting",
+      "text": "The process to report actively exploited vulnerabilities and severe incidents through the single reporting platform, which sends each report to your national CSIRT and ENISA together: early warning within 24 hours and notification within 72 hours of becoming aware, and a final report within 14 days after a corrective or mitigating measure is available (one month after the notification for incidents).",
+      "source": "Art. 14(1) to 14(7), Art. 16",
+      "status": "not_checkable"
+    },
+    {
+      "id": "user_notice",
+      "text": "A way to inform users of an actively exploited vulnerability or a severe incident, in a machine-readable format where appropriate.",
+      "source": "Art. 14(8)",
+      "status": "not_checkable"
+    }
+  ]
+}

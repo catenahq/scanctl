@@ -1,7 +1,8 @@
 name: release
 
-# CD: on a vX.Y.Z tag, build the binary for linux amd64+arm64, attach both to
-# a GitHub Release, and publish an image to GHCR.
+# CD: on a vX.Y.Z tag, build the binary for linux and darwin on amd64+arm64,
+# attach them and a SHA256SUMS file to a GitHub Release, and publish an image
+# to GHCR.
 
 on:
   push:
@@ -28,17 +29,20 @@ jobs:
           set -euo pipefail
           ver="${GITHUB_REF_NAME#v}"
           mkdir -p dist
-          for arch in amd64 arm64; do
-            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
-              go build -trimpath -ldflags "-s -w -X main.version=${ver}" \
-              -o "dist/scanctl_linux_${arch}" ./cmd/scanctl
+          for os in linux darwin; do
+            for arch in amd64 arm64; do
+              GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 \
+                go build -trimpath -ldflags "-s -w -X main.version=${ver}" \
+                -o "dist/scanctl_${os}_${arch}" ./cmd/scanctl
+            done
           done
+          (cd dist && sha256sum scanctl_* > SHA256SUMS)
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/scanctl_linux_* --verify-tag --generate-notes
+        run: gh release create "$TAG" dist/scanctl_* dist/SHA256SUMS --verify-tag --generate-notes
 
   image:
     runs-on: ubuntu-26.04

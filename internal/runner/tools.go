@@ -3,11 +3,13 @@ package runner
 import (
 	"context"
 	"debug/buildinfo"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/catenahq/scanctl/internal/config"
 	"github.com/catenahq/scanctl/internal/detect"
@@ -66,7 +68,7 @@ var registry = []toolDef{
 			// --offline-scan: Maven Central blocks shared CI addresses, and trivy
 			// ends with no report on its 429. trivy then resolves only what a pom
 			// states itself; osv-scanner resolves the full tree through deps.dev.
-			args := trivyArgs("fs", "--quiet", "--format", "sarif", "--output", out,
+			args := TrivyArgs("fs", "--quiet", "--format", "sarif", "--output", out,
 				"--scanners", "vuln,misconfig,secret", "--ignore-unfixed", "--offline-scan")
 			// The same ignore file the image scan honours. trivy reads neither
 			// on its own, so without this a repo's suppressions apply to its
@@ -220,10 +222,10 @@ func semgrepConfigs(det detect.Result) []string {
 	return cfgs
 }
 
-// trivyArgs builds a trivy argv from its subcommand and the rest of its flags,
+// TrivyArgs builds a trivy argv from its subcommand and the rest of its flags,
 // with the two flags that stop trivy reporting its install id, command and flags
 // to its maker (version check and telemetry) placed right after the subcommand.
-func trivyArgs(subcommand string, rest ...string) []string {
+func TrivyArgs(subcommand string, rest ...string) []string {
 	return append([]string{subcommand, "--skip-version-check", "--disable-telemetry"}, rest...)
 }
 
@@ -232,7 +234,7 @@ func trivyArgs(subcommand string, rest ...string) []string {
 // there, and fetch it themselves when this fails.
 func downloadTrivyDB(ctx context.Context, bin string) error {
 	// #nosec G204 -- bin is the pinned trivy; the args are fixed flags
-	cmd := exec.CommandContext(ctx, bin, trivyArgs("image", "--download-db-only", "--quiet")...)
+	cmd := exec.CommandContext(ctx, bin, TrivyArgs("image", "--download-db-only", "--quiet")...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w\n%s", err, out)
 	}
@@ -240,39 +242,82 @@ func downloadTrivyDB(ctx context.Context, bin string) error {
 }
 
 // releaseTool describes a scanner distributed as a GitHub release file: the
-// file's name for a version (linux amd64), and the binary inside it when the
-// file is a .tar.gz ("" when the file is the binary).
+// file's name for a version and platform ("" when the release holds none for
+// it), and the binary inside it when the file is a .tar.gz ("" when the file is
+// the binary).
 type releaseTool struct {
-	asset func(version string) string
+	asset func(version, goos, goarch string) string
 	bin   string
 }
+
+// platformFiles builds the asset func of a scanner from the release file name
+// of each platform, keyed "<goos>/<goarch>", with "%s" standing for the version.
+func platformFiles(files map[string]string) func(version, goos, goarch string) string {
+	return func(version, goos, goarch string) string {
+		return strings.ReplaceAll(files[goos+"/"+goarch], "%s", version)
+	}
+}
+
+// releasePlatforms are the platforms release scanners are pinned for, in the
+// order tools.lock lists their files.
+var releasePlatforms = [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}}
 
 // releaseTools holds the scanners fetched from a GitHub release, keyed by the
 // name tools.lock pins them under. Both the fetch and `scanctl refresh-digests`
 // read it.
 var releaseTools = map[string]releaseTool{
 	"trivy": {
-		asset: func(v string) string { return fmt.Sprintf("trivy_%s_Linux-64bit.tar.gz", v) },
-		bin:   "trivy",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "trivy_%s_Linux-64bit.tar.gz",
+			"linux/arm64":  "trivy_%s_Linux-ARM64.tar.gz",
+			"darwin/amd64": "trivy_%s_macOS-64bit.tar.gz",
+			"darwin/arm64": "trivy_%s_macOS-ARM64.tar.gz",
+		}),
+		bin: "trivy",
 	},
 	"osv-scanner": {
-		asset: func(string) string { return "osv-scanner_linux_amd64" },
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "osv-scanner_linux_amd64",
+			"linux/arm64":  "osv-scanner_linux_arm64",
+			"darwin/amd64": "osv-scanner_darwin_amd64",
+			"darwin/arm64": "osv-scanner_darwin_arm64",
+		}),
 	},
 	"gitleaks": {
-		asset: func(v string) string { return fmt.Sprintf("gitleaks_%s_linux_x64.tar.gz", v) },
-		bin:   "gitleaks",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "gitleaks_%s_linux_x64.tar.gz",
+			"linux/arm64":  "gitleaks_%s_linux_arm64.tar.gz",
+			"darwin/amd64": "gitleaks_%s_darwin_x64.tar.gz",
+			"darwin/arm64": "gitleaks_%s_darwin_arm64.tar.gz",
+		}),
+		bin: "gitleaks",
 	},
 	"gosec": {
-		asset: func(v string) string { return fmt.Sprintf("gosec_%s_linux_amd64.tar.gz", v) },
-		bin:   "gosec",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "gosec_%s_linux_amd64.tar.gz",
+			"linux/arm64":  "gosec_%s_linux_arm64.tar.gz",
+			"darwin/amd64": "gosec_%s_darwin_amd64.tar.gz",
+			"darwin/arm64": "gosec_%s_darwin_arm64.tar.gz",
+		}),
+		bin: "gosec",
 	},
 	"syft": {
-		asset: func(v string) string { return fmt.Sprintf("syft_%s_linux_amd64.tar.gz", v) },
-		bin:   "syft",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "syft_%s_linux_amd64.tar.gz",
+			"linux/arm64":  "syft_%s_linux_arm64.tar.gz",
+			"darwin/amd64": "syft_%s_darwin_amd64.tar.gz",
+			"darwin/arm64": "syft_%s_darwin_arm64.tar.gz",
+		}),
+		bin: "syft",
 	},
 	"zizmor": {
-		asset: func(string) string { return "zizmor-x86_64-unknown-linux-gnu.tar.gz" },
-		bin:   "zizmor",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "zizmor-x86_64-unknown-linux-gnu.tar.gz",
+			"linux/arm64":  "zizmor-aarch64-unknown-linux-gnu.tar.gz",
+			"darwin/amd64": "zizmor-x86_64-apple-darwin.tar.gz",
+			"darwin/arm64": "zizmor-aarch64-apple-darwin.tar.gz",
+		}),
+		bin: "zizmor",
 	},
 }
 
@@ -285,29 +330,55 @@ var hostOS, hostArch = runtime.GOOS, runtime.GOARCH
 // (a .tar.gz). The check and extraction run once per tool version per process.
 func releaseEnsure(tool string) func(context.Context, LockEntry, string) (string, error) {
 	return func(ctx context.Context, e LockEntry, _ string) (string, error) {
-		rt, ok := releaseTools[tool]
-		if !ok {
-			return "", fmt.Errorf("%s: not a release tool", tool)
-		}
-		if hostOS != "linux" || hostArch != "amd64" {
-			return "", fmt.Errorf("%s: release scanners are pinned for linux amd64, not %s/%s", tool, hostOS, hostArch)
-		}
-		return checkedOnce(tool, e, func() (string, error) {
-			file, err := releaseFile(ctx, tool, e, rt.asset(e.Version))
-			if err != nil {
-				return "", err
-			}
-			if rt.bin == "" {
-				if err := os.Chmod(file, 0o755); err != nil { // #nosec G302 -- a scanner binary must be executable
-					return "", err
-				}
-				return file, nil
-			}
-			dest := filepath.Join(filepath.Dir(file), tool)
-			if err := extractTarGz(file, rt.bin, dest); err != nil {
-				return "", err
-			}
-			return dest, nil
-		})
+		return releaseBin(ctx, tool, e, true)
 	}
+}
+
+// releaseBin is the binary releaseEnsure returns; without fetch it comes from
+// the cache alone (see releaseFile).
+func releaseBin(ctx context.Context, tool string, e LockEntry, fetch bool) (string, error) {
+	rt, ok := releaseTools[tool]
+	if !ok {
+		return "", fmt.Errorf("%s: not a release tool", tool)
+	}
+	name := rt.asset(e.Version, hostOS, hostArch)
+	if name == "" {
+		return "", fmt.Errorf("%s: release scanners are pinned for linux and darwin on amd64 and arm64, not %s/%s", tool, hostOS, hostArch)
+	}
+	return checkedOnce(tool, e, func() (string, error) {
+		file, err := releaseFile(ctx, tool, e, name, fetch)
+		if err != nil {
+			return "", err
+		}
+		if rt.bin == "" {
+			if err := os.Chmod(file, 0o755); err != nil { // #nosec G302 -- a scanner binary must be executable
+				return "", err
+			}
+			return file, nil
+		}
+		dest := filepath.Join(filepath.Dir(file), hostOS+"-"+hostArch, tool)
+		if err := extractTarGz(file, rt.bin, dest); err != nil {
+			return "", err
+		}
+		return dest, nil
+	})
+}
+
+// ReleaseBin returns the path of the pinned release binary of tool (trivy,
+// osv-scanner, syft, ...), fetched and checked as releaseEnsure does. Offline,
+// only a cached file whose sha256 matches the pin is used, and any other is
+// ErrNotCached.
+func ReleaseBin(ctx context.Context, lock Lock, tool string, offline bool) (string, error) {
+	entry, err := lock.Entry(tool)
+	if err != nil {
+		return "", err
+	}
+	bin, err := releaseBin(ctx, tool, entry, !offline)
+	if errors.Is(err, ErrNotCached) {
+		return "", err
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s fetch: %w", tool, err)
+	}
+	return bin, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -89,7 +90,11 @@ func noOutputTool() toolDef {
 
 func TestRunToolCleanExitNoOutputIsEmptyReport(t *testing.T) {
 	// `true` exits 0 and writes nothing -> ran clean, zero findings, no warning.
-	rep, warn := runTool(context.Background(), noOutputTool(), "/bin/true", ".", detect.Result{}, nil)
+	bin, err := exec.LookPath("true")
+	if err != nil {
+		t.Skip("no true binary on PATH")
+	}
+	rep, warn := runTool(context.Background(), noOutputTool(), bin, ".", detect.Result{}, nil)
 	if warn != "" {
 		t.Errorf("clean exit should not warn: %q", warn)
 	}
