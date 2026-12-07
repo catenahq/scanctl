@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/catenahq/scanctl/internal/config"
 	"github.com/catenahq/scanctl/internal/detect"
@@ -240,39 +241,82 @@ func downloadTrivyDB(ctx context.Context, bin string) error {
 }
 
 // releaseTool describes a scanner distributed as a GitHub release file: the
-// file's name for a version (linux amd64), and the binary inside it when the
-// file is a .tar.gz ("" when the file is the binary).
+// file's name for a version and platform ("" when the release holds none for
+// it), and the binary inside it when the file is a .tar.gz ("" when the file is
+// the binary).
 type releaseTool struct {
-	asset func(version string) string
+	asset func(version, goos, goarch string) string
 	bin   string
 }
+
+// platformFiles builds the asset func of a scanner from the release file name
+// of each platform, keyed "<goos>/<goarch>", with "%s" standing for the version.
+func platformFiles(files map[string]string) func(version, goos, goarch string) string {
+	return func(version, goos, goarch string) string {
+		return strings.ReplaceAll(files[goos+"/"+goarch], "%s", version)
+	}
+}
+
+// releasePlatforms are the platforms release scanners are pinned for, in the
+// order tools.lock lists their files.
+var releasePlatforms = [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}}
 
 // releaseTools holds the scanners fetched from a GitHub release, keyed by the
 // name tools.lock pins them under. Both the fetch and `scanctl refresh-digests`
 // read it.
 var releaseTools = map[string]releaseTool{
 	"trivy": {
-		asset: func(v string) string { return fmt.Sprintf("trivy_%s_Linux-64bit.tar.gz", v) },
-		bin:   "trivy",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "trivy_%s_Linux-64bit.tar.gz",
+			"linux/arm64":  "trivy_%s_Linux-ARM64.tar.gz",
+			"darwin/amd64": "trivy_%s_macOS-64bit.tar.gz",
+			"darwin/arm64": "trivy_%s_macOS-ARM64.tar.gz",
+		}),
+		bin: "trivy",
 	},
 	"osv-scanner": {
-		asset: func(string) string { return "osv-scanner_linux_amd64" },
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "osv-scanner_linux_amd64",
+			"linux/arm64":  "osv-scanner_linux_arm64",
+			"darwin/amd64": "osv-scanner_darwin_amd64",
+			"darwin/arm64": "osv-scanner_darwin_arm64",
+		}),
 	},
 	"gitleaks": {
-		asset: func(v string) string { return fmt.Sprintf("gitleaks_%s_linux_x64.tar.gz", v) },
-		bin:   "gitleaks",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "gitleaks_%s_linux_x64.tar.gz",
+			"linux/arm64":  "gitleaks_%s_linux_arm64.tar.gz",
+			"darwin/amd64": "gitleaks_%s_darwin_x64.tar.gz",
+			"darwin/arm64": "gitleaks_%s_darwin_arm64.tar.gz",
+		}),
+		bin: "gitleaks",
 	},
 	"gosec": {
-		asset: func(v string) string { return fmt.Sprintf("gosec_%s_linux_amd64.tar.gz", v) },
-		bin:   "gosec",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "gosec_%s_linux_amd64.tar.gz",
+			"linux/arm64":  "gosec_%s_linux_arm64.tar.gz",
+			"darwin/amd64": "gosec_%s_darwin_amd64.tar.gz",
+			"darwin/arm64": "gosec_%s_darwin_arm64.tar.gz",
+		}),
+		bin: "gosec",
 	},
 	"syft": {
-		asset: func(v string) string { return fmt.Sprintf("syft_%s_linux_amd64.tar.gz", v) },
-		bin:   "syft",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "syft_%s_linux_amd64.tar.gz",
+			"linux/arm64":  "syft_%s_linux_arm64.tar.gz",
+			"darwin/amd64": "syft_%s_darwin_amd64.tar.gz",
+			"darwin/arm64": "syft_%s_darwin_arm64.tar.gz",
+		}),
+		bin: "syft",
 	},
 	"zizmor": {
-		asset: func(string) string { return "zizmor-x86_64-unknown-linux-gnu.tar.gz" },
-		bin:   "zizmor",
+		asset: platformFiles(map[string]string{
+			"linux/amd64":  "zizmor-x86_64-unknown-linux-gnu.tar.gz",
+			"linux/arm64":  "zizmor-aarch64-unknown-linux-gnu.tar.gz",
+			"darwin/amd64": "zizmor-x86_64-apple-darwin.tar.gz",
+			"darwin/arm64": "zizmor-aarch64-apple-darwin.tar.gz",
+		}),
+		bin: "zizmor",
 	},
 }
 
@@ -289,11 +333,12 @@ func releaseEnsure(tool string) func(context.Context, LockEntry, string) (string
 		if !ok {
 			return "", fmt.Errorf("%s: not a release tool", tool)
 		}
-		if hostOS != "linux" || hostArch != "amd64" {
-			return "", fmt.Errorf("%s: release scanners are pinned for linux amd64, not %s/%s", tool, hostOS, hostArch)
+		name := rt.asset(e.Version, hostOS, hostArch)
+		if name == "" {
+			return "", fmt.Errorf("%s: release scanners are pinned for linux and darwin on amd64 and arm64, not %s/%s", tool, hostOS, hostArch)
 		}
 		return checkedOnce(tool, e, func() (string, error) {
-			file, err := releaseFile(ctx, tool, e, rt.asset(e.Version))
+			file, err := releaseFile(ctx, tool, e, name)
 			if err != nil {
 				return "", err
 			}

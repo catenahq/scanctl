@@ -104,6 +104,12 @@ func withReleaseTools(t *testing.T, tools map[string]releaseTool) {
 	t.Cleanup(func() { releaseTools = saved })
 }
 
+// sameFile is the asset func of a scanner whose one release file serves every
+// platform.
+func sameFile(name string) func(version, goos, goarch string) string {
+	return func(string, string, string) string { return name }
+}
+
 func TestAReleaseFileThatMatchesItsPinIsUsed(t *testing.T) {
 	files := map[string]string{"scan": "binary"}
 	fd := serveDownloads(t, files)
@@ -246,7 +252,7 @@ func TestAnArchiveBinaryIsExtractedAfreshAfterTheCheck(t *testing.T) {
 	archive := tarGz(t, "scan", "real binary")
 	files := map[string]string{"scan.tar.gz": archive}
 	serveDownloads(t, files)
-	withReleaseTools(t, map[string]releaseTool{"scan": {asset: func(string) string { return "scan.tar.gz" }, bin: "scan"}})
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: sameFile("scan.tar.gz"), bin: "scan"}})
 	swapped := filepath.Join(cacheRoot(), "scan-1.0.0", "scan")
 	writeFile(t, filepath.Dir(swapped), "scan", "swapped binary")
 
@@ -289,7 +295,7 @@ func TestAToolIsCheckedOncePerProcess(t *testing.T) {
 	archive := tarGz(t, "scan", "real binary")
 	files := map[string]string{"scan.tar.gz": archive}
 	fd := serveDownloads(t, files)
-	withReleaseTools(t, map[string]releaseTool{"scan": {asset: func(string) string { return "scan.tar.gz" }, bin: "scan"}})
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: sameFile("scan.tar.gz"), bin: "scan"}})
 	ensure := releaseEnsure("scan")
 
 	first, err := ensure(context.Background(), entryFor(files), "")
@@ -315,7 +321,7 @@ func TestAToolIsCheckedOncePerProcess(t *testing.T) {
 
 func TestAFailedCheckIsNotRemembered(t *testing.T) {
 	fd := serveDownloads(t, map[string]string{"scan_linux": "doctored"})
-	withReleaseTools(t, map[string]releaseTool{"scan": {asset: func(string) string { return "scan_linux" }}})
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: sameFile("scan_linux")}})
 	ensure := releaseEnsure("scan")
 	entry := entryFor(map[string]string{"scan_linux": "binary"})
 
@@ -332,7 +338,7 @@ func TestAFailedCheckIsNotRemembered(t *testing.T) {
 func TestAPlainBinaryIsCheckedAndExecutable(t *testing.T) {
 	files := map[string]string{"scan_linux": "binary"}
 	serveDownloads(t, files)
-	withReleaseTools(t, map[string]releaseTool{"scan": {asset: func(string) string { return "scan_linux" }}})
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: sameFile("scan_linux")}})
 
 	bin, err := releaseEnsure("scan")(context.Background(), entryFor(files), "")
 	if err != nil {
@@ -347,16 +353,55 @@ func TestAPlainBinaryIsCheckedAndExecutable(t *testing.T) {
 	}
 }
 
-func TestReleaseScannersAreFetchedOnLinuxAmd64Only(t *testing.T) {
-	files := map[string]string{"scan_linux": "binary"}
-	fd := serveDownloads(t, files)
-	withReleaseTools(t, map[string]releaseTool{"scan": {asset: func(string) string { return "scan_linux" }}})
+func TestReleaseScannersAreFetchedForEachPinnedPlatform(t *testing.T) {
+	files := map[string]string{
+		"scan_linux_amd64": "linux amd64", "scan_linux_arm64": "linux arm64",
+		"scan_darwin_amd64": "darwin amd64", "scan_darwin_arm64": "darwin arm64",
+	}
+	serveDownloads(t, files)
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: func(_, goos, goarch string) string {
+		return "scan_" + goos + "_" + goarch
+	}}})
 
-	for _, c := range []struct{ os, arch string }{{"darwin", "arm64"}, {"linux", "arm64"}, {"linux", "386"}} {
+	for _, c := range releasePlatforms {
+		hostOS, hostArch = c[0], c[1]
+		t.Setenv("SCANCTL_CACHE", t.TempDir()) // the check is remembered per cache, not per platform
+		bin, err := releaseEnsure("scan")(context.Background(), entryFor(files), "")
+		if err != nil {
+			t.Fatalf("%s/%s: %v", c[0], c[1], err)
+		}
+		if body := readFile(t, bin); body != c[0]+" "+c[1] {
+			t.Errorf("%s/%s: binary = %q, want the file of that platform", c[0], c[1], body)
+		}
+	}
+}
+
+func TestEveryReleaseToolNamesAFileForEachPinnedPlatform(t *testing.T) {
+	for tool, rt := range releaseTools {
+		seen := map[string]string{}
+		for _, p := range releasePlatforms {
+			name := rt.asset("1.2.3", p[0], p[1])
+			if name == "" || strings.Contains(name, "%s") {
+				t.Errorf("%s %s/%s: file name %q", tool, p[0], p[1], name)
+			}
+			if other, dup := seen[name]; dup {
+				t.Errorf("%s: %s/%s and %s name the same file %q", tool, p[0], p[1], other, name)
+			}
+			seen[name] = p[0] + "/" + p[1]
+		}
+	}
+}
+
+func TestReleaseScannersAreRefusedOnAnyOtherPlatform(t *testing.T) {
+	files := map[string]string{"scan_linux_amd64": "binary"}
+	fd := serveDownloads(t, files)
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: platformFiles(map[string]string{"linux/amd64": "scan_linux_amd64"})}})
+
+	for _, c := range []struct{ os, arch string }{{"windows", "amd64"}, {"windows", "arm64"}, {"linux", "386"}, {"freebsd", "amd64"}} {
 		hostOS, hostArch = c.os, c.arch
 		_, err := releaseEnsure("scan")(context.Background(), entryFor(files), "")
-		if err == nil || !strings.Contains(err.Error(), "linux amd64") || !strings.Contains(err.Error(), c.os+"/"+c.arch) {
-			t.Errorf("%s/%s: error = %v, want it to name linux amd64 and the host", c.os, c.arch, err)
+		if err == nil || !strings.Contains(err.Error(), "linux and darwin") || !strings.Contains(err.Error(), c.os+"/"+c.arch) {
+			t.Errorf("%s/%s: error = %v, want it to name the pinned platforms and the host", c.os, c.arch, err)
 		}
 	}
 	if fd.downloads != 0 {

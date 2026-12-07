@@ -34,12 +34,14 @@ binary) and bumped by Renovate. Release-binary tools (trivy, osv-scanner,
 gitleaks, gosec, zizmor, and syft for the SBOM) are lazy-fetched from their
 release's download URL, with no API call and no token, and cached (set
 `SCANCTL_CACHE` to relocate). tools.lock pins the sha256 of each of their
-release files for linux amd64; elsewhere these tools count as not run. Once per
+release files for linux and macOS on amd64 and arm64; on any other platform
+these tools count as not run. The cache is `os.UserCacheDir()/scanctl/tools`
+(`~/Library/Caches/scanctl/tools` on macOS). Once per
 run and tool, the file is checked against its pin: a cached file that differs
 is downloaded again, and a second mismatch or a file with no pinned digest is a
 fetch failure, so the scanner counts as one that did not run.
 `scanctl refresh-digests` writes the digests of the pinned versions into
-tools.lock, downloading only the files of a version without them; Renovate runs
+tools.lock, downloading the four platform files of each version without them; Renovate runs
 it in every tools.lock bump, and a bump without its digests fails the unit
 tests. A release file re-uploaded under the same tag fails until its tool's
 `sha256` block is deleted and the command run again. A lock passed with `-lock`

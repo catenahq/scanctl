@@ -210,8 +210,8 @@ func Lint(body []byte, fetchedURL, contentType string, now time.Time) Report {
 	return r
 }
 
-// Check is Lint of a file fetched for a domain, with a note when the file was found on another host or port (after redirects)
-// and a warning when it was longer than MaxBody bytes and only the start was read.
+// Check is Lint of a file fetched for a domain, with a note when the file comes from another host or port (after
+// redirects) and a warning when the file is longer than MaxBody bytes and only its start is read.
 func Check(domain string, f Fetched, now time.Time) Report {
 	r := Lint(f.Body, f.URL, f.ContentType, now)
 	if u, err := url.Parse(f.URL); err == nil && !strings.EqualFold(strings.TrimSuffix(u.Host, ":443"), strings.TrimSuffix(domain, ":443")) {
