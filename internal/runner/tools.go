@@ -348,7 +348,7 @@ func releaseEnsure(tool string) func(context.Context, LockEntry, string) (string
 				}
 				return file, nil
 			}
-			dest := filepath.Join(filepath.Dir(file), tool)
+			dest := filepath.Join(filepath.Dir(file), hostOS+"-"+hostArch, tool)
 			if err := extractTarGz(file, rt.bin, dest); err != nil {
 				return "", err
 			}

@@ -253,7 +253,7 @@ func TestAnArchiveBinaryIsExtractedAfreshAfterTheCheck(t *testing.T) {
 	files := map[string]string{"scan.tar.gz": archive}
 	serveDownloads(t, files)
 	withReleaseTools(t, map[string]releaseTool{"scan": {asset: sameFile("scan.tar.gz"), bin: "scan"}})
-	swapped := filepath.Join(cacheRoot(), "scan-1.0.0", "scan")
+	swapped := filepath.Join(cacheRoot(), "scan-1.0.0", "linux-amd64", "scan")
 	writeFile(t, filepath.Dir(swapped), "scan", "swapped binary")
 
 	bin, err := releaseEnsure("scan")(context.Background(), entryFor(files), "")
@@ -267,7 +267,31 @@ func TestAnArchiveBinaryIsExtractedAfreshAfterTheCheck(t *testing.T) {
 	if string(body) != "real binary" {
 		t.Errorf("binary = %q, want the archive's", body)
 	}
-	requireOnlyFiles(t, filepath.Dir(bin), "scan", "scan.tar.gz")
+	requireOnlyFiles(t, filepath.Dir(bin), "scan")
+	requireOnlyFiles(t, filepath.Dir(filepath.Dir(bin)), "linux-amd64", "scan.tar.gz")
+}
+
+// Two platforms sharing one cache extract the same archive name to two paths,
+// so neither overwrites the other's binary.
+func TestPlatformsSharingACacheExtractToTheirOwnPaths(t *testing.T) {
+	files := map[string]string{"scan.tar.gz": tarGz(t, "scan", "binary")}
+	serveDownloads(t, files)
+	withReleaseTools(t, map[string]releaseTool{"scan": {asset: sameFile("scan.tar.gz"), bin: "scan"}})
+	paths := map[string]bool{}
+	for _, c := range [][2]string{{"linux", "amd64"}, {"linux", "arm64"}} {
+		hostOS, hostArch = c[0], c[1]
+		checkedMu.Lock()
+		clear(checkedPath)
+		checkedMu.Unlock()
+		bin, err := releaseEnsure("scan")(context.Background(), entryFor(files), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths[bin] = true
+	}
+	if len(paths) != 2 {
+		t.Errorf("paths = %v, want one per platform", paths)
+	}
 }
 
 // requireOnlyFiles fails when dir holds anything but the named files: a
