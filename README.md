@@ -100,6 +100,16 @@ guaranteed to include it). Pin `@vX.Y.Z` or a commit for a reproducible
 one-off run. The shared workflow builds the commit contracts pins in its
 `.github/catenahq.lock` (see "In CI").
 
+Each release also attaches a binary for Linux and macOS on amd64 and arm64
+(`scanctl_linux_amd64`, `scanctl_linux_arm64`, `scanctl_darwin_amd64`,
+`scanctl_darwin_arm64`) and a `SHA256SUMS` file. Download the binary and
+`SHA256SUMS` into one folder and check the download:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS         # Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
+```
+
 ## Usage
 
 ```sh
