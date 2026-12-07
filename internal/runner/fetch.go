@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/catenahq/scanctl/internal/cache"
 )
 
 // pyToolPython is the interpreter uv installs Python-based tools under. Pinned
@@ -37,14 +39,7 @@ var sha256Rx = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // cacheRoot is where fetched scanner binaries and the govulncheck installs land,
 // reused across runs (on a persistent runner this means one download per pin).
 func cacheRoot() string {
-	if d := os.Getenv("SCANCTL_CACHE"); d != "" {
-		return d
-	}
-	base, err := os.UserCacheDir()
-	if err != nil || base == "" {
-		base = filepath.Join(os.TempDir(), "scanctl-cache")
-	}
-	return filepath.Join(base, "scanctl", "tools")
+	return filepath.Join(cache.Root(), "tools")
 }
 
 // digestKey is the key of a release file in a tools.lock sha256 map: its path

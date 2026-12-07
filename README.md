@@ -33,10 +33,11 @@ Scanner versions are pinned in [`tools.lock`](tools.lock) (embedded in the
 binary) and bumped by Renovate. Release-binary tools (trivy, osv-scanner,
 gitleaks, gosec, zizmor, and syft for the SBOM) are lazy-fetched from their
 release's download URL, with no API call and no token, and cached (set
-`SCANCTL_CACHE` to relocate). tools.lock pins the sha256 of each of their
+`SCANCTL_CACHE` to relocate; the scanners sit in its `tools` folder, the
+exploited-vulnerability feeds in its `feeds` folder). tools.lock pins the sha256 of each of their
 release files for linux and macOS on amd64 and arm64; on any other platform
-these tools count as not run. The cache is `os.UserCacheDir()/scanctl/tools`
-(`~/Library/Caches/scanctl/tools` on macOS). Once per
+these tools count as not run. The cache is `os.UserCacheDir()/scanctl`
+(`~/Library/Caches/scanctl` on macOS). Once per
 run and tool, the file is checked against its pin: a cached file that differs
 is downloaded again, and a second mismatch or a file with no pinned digest is a
 fetch failure, so the scanner counts as one that did not run.
