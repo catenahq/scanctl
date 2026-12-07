@@ -13,7 +13,6 @@ package cite
 
 import (
 	"fmt"
-	"html/template"
 	"regexp"
 	"strconv"
 	"strings"
@@ -225,19 +224,4 @@ func Link(src, lang string) string {
 		}
 	}
 	return ""
-}
-
-// HTML is a source as a bracketed citation whose references link to their text.
-func HTML(src, lang string) template.HTML {
-	var b strings.Builder
-	b.WriteString(`<span class="cite">(`)
-	for _, p := range Parse(src, lang) {
-		if p.URL == "" {
-			b.WriteString(template.HTMLEscapeString(p.Text))
-			continue
-		}
-		fmt.Fprintf(&b, `<a href="%s">%s</a>`, template.HTMLEscapeString(p.URL), template.HTMLEscapeString(p.Text))
-	}
-	b.WriteString(`)</span>`)
-	return template.HTML(b.String())
 }

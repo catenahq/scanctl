@@ -4,7 +4,6 @@ package cite
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -56,16 +55,5 @@ func TestTextAndLink(t *testing.T) {
 		if got := Doc(key, "fr"); got != want {
 			t.Errorf("Doc(%s) = %q", key, got)
 		}
-	}
-}
-
-func TestHTMLEscapesAndLinks(t *testing.T) {
-	got := string(HTML("CRA Art 13(8); judgment", "en"))
-	want := `<span class="cite">(<a href="` + cra + `eng#013.008">Art. 13(8)</a>; judgment)</span>`
-	if got != want {
-		t.Errorf("HTML = %s", got)
-	}
-	if got := string(HTML("CRA Art 1 <b>", "en")); strings.Contains(got, "<b>") {
-		t.Errorf("text is not escaped: %s", got)
 	}
 }
