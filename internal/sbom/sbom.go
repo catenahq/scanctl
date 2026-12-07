@@ -363,7 +363,7 @@ func parseSPDX(data []byte) (*SBOM, error) {
 }
 
 // BasePURL returns the package URL without version, qualifiers and subpath: "pkg:<type>/<namespace>/<name>". It
-// returns "" for text that is not a package URL.
+// returns "" for text lacking the "pkg:" prefix, a type or a name.
 func BasePURL(purl string) string {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(purl), "pkg:")
 	if !ok {

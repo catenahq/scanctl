@@ -1,0 +1,170 @@
+[
+  {
+    "id": "vuln_record",
+    "source": "CRA Annex I, Part II, point 1; Art 13(7)",
+    "en": {
+      "text": "A written record of the vulnerabilities in your product and in the components it contains, with the third-party information you used, kept with your risk assessment. The SBOM lists the components; it is not this record.",
+      "cite_text": "Annex I, Part II, point 1; Art. 13(7)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "Un registre écrit des vulnérabilités de votre produit et des composants qu'il contient, avec les informations de tiers utilisées, tenu avec votre évaluation des risques. Le SBOM liste les composants ; il n'est pas ce registre.",
+      "cite_text": "annexe I, partie II, point 1; art. 13(7)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "remediate",
+    "source": "CRA Annex I, Part II, point 2",
+    "en": {
+      "text": "A way to fix vulnerabilities without delay, shipping security updates separately from feature updates where technically feasible.",
+      "cite_text": "Annex I, Part II, point 2",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "Un moyen de corriger les vulnérabilités sans délai, en livrant les mises à jour de sécurité séparément des mises à jour de fonctionnalités lorsque c'est techniquement possible.",
+      "cite_text": "annexe I, partie II, point 2",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "security_testing",
+    "source": "CRA Annex I, Part II, point 3",
+    "en": {
+      "text": "A record of regular security testing and review.",
+      "cite_text": "Annex I, Part II, point 3",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "Un registre des tests de sécurité et des revues réalisés régulièrement.",
+      "cite_text": "annexe I, partie II, point 3",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "advisories",
+    "source": "CRA Annex I, Part II, point 4",
+    "en": {
+      "text": "Public advisories for fixed vulnerabilities: description, affected products, impact, severity and how to fix.",
+      "cite_text": "Annex I, Part II, point 4",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "Des avis publics pour les vulnérabilités corrigées : description, produits touchés, impact, gravité et correction.",
+      "cite_text": "annexe I, partie II, point 4",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "cvd_policy",
+    "source": "CRA Annex I, Part II, point 5; Art 13(8)",
+    "en": {
+      "text": "A coordinated vulnerability disclosure policy.",
+      "cite_text": "Annex I, Part II, point 5; Art. 13(8)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "Une politique de divulgation coordonnée des vulnérabilités.",
+      "cite_text": "annexe I, partie II, point 5; art. 13(8)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "contact",
+    "source": "CRA Annex I, Part II, point 6; Art 13(17)",
+    "en": {
+      "text": "A contact address where people can report vulnerabilities, and a single point of contact that lets users choose how to reach you.",
+      "cite_text": "Annex I, Part II, point 6; Art. 13(17)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "Une adresse de contact où signaler les vulnérabilités, et un point de contact unique qui permet aux utilisateurs de choisir comment vous joindre.",
+      "cite_text": "annexe I, partie II, point 6; art. 13(17)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "secure_updates",
+    "source": "CRA Annex I, Part II, points 7, 8; Art 13(9)",
+    "en": {
+      "text": "A secure way to distribute security updates without delay and free of charge (unless agreed otherwise with a business user for a tailor-made product), with advisory messages that say what to do. Each security update stays available for 10 years or the rest of the support period, whichever is longer.",
+      "cite_text": "Annex I, Part II, points 7, 8; Art. 13(9)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "Un moyen sûr de distribuer les mises à jour de sécurité sans délai et gratuitement (sauf accord contraire avec un utilisateur professionnel pour un produit sur mesure), avec des messages d'avis qui indiquent quoi faire. Chaque mise à jour de sécurité reste disponible 10 ans ou jusqu'à la fin de la période d'assistance, la durée la plus longue étant retenue.",
+      "cite_text": "annexe I, partie II, points 7, 8; art. 13(9)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "no_known_vulns",
+    "source": "CRA Annex I, Part I, point 2(a)",
+    "en": {
+      "text": "Evidence that you ship the product without known exploitable vulnerabilities. Known means listed in public databases or known to you. This needs vulnerability matching and triage, not only an SBOM.",
+      "cite_text": "Annex I, Part I, point 2(a)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#anx_I"
+    },
+    "fr": {
+      "text": "La preuve que vous livrez le produit sans vulnérabilité exploitable connue. Connue signifie répertoriée dans des bases publiques ou connue de vous. Cela demande de rapprocher et de trier les vulnérabilités, pas seulement un SBOM.",
+      "cite_text": "annexe I, partie I, point 2(a)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#anx_I"
+    }
+  },
+  {
+    "id": "component_reporting",
+    "source": "CRA Art 13(6)",
+    "en": {
+      "text": "A process to report vulnerabilities you find in the components you integrate to their maintainers, and to share your fixes.",
+      "cite_text": "Art. 13(6)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#013.006"
+    },
+    "fr": {
+      "text": "Un processus pour signaler aux mainteneurs les vulnérabilités que vous trouvez dans les composants que vous intégrez, et pour partager vos correctifs.",
+      "cite_text": "art. 13(6)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#013.006"
+    }
+  },
+  {
+    "id": "support_period",
+    "source": "CRA Art 13(8), 13(19)",
+    "en": {
+      "text": "A declared support period of at least five years (shorter only if the product is expected to be used for less), with its end month and year shown at purchase.",
+      "cite_text": "Art. 13(8), 13(19)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#013.008"
+    },
+    "fr": {
+      "text": "Une période de support déclarée d'au moins cinq ans (plus courte seulement si le produit doit servir moins longtemps), dont le mois et l'année de fin sont affichés au moment de l'achat.",
+      "cite_text": "art. 13(8), 13(19)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#013.008"
+    }
+  },
+  {
+    "id": "enisa_reporting",
+    "source": "CRA Art 14(1) to 14(7), Art 16",
+    "en": {
+      "text": "The process to report actively exploited vulnerabilities and severe incidents through the single reporting platform, which sends each report to your national CSIRT and ENISA together: early warning within 24 hours and notification within 72 hours of becoming aware, and a final report within 14 days after a corrective or mitigating measure is available (one month after the notification for incidents).",
+      "cite_text": "Art. 14(1) to 14(7), Art. 16",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#014.001"
+    },
+    "fr": {
+      "text": "Le processus pour signaler les vulnérabilités activement exploitées et les incidents graves par la plateforme unique de signalement, qui transmet chaque signalement en même temps à votre CSIRT national et à l'ENISA : alerte précoce sous 24 heures et notification sous 72 heures après en avoir eu connaissance, et rapport final dans les 14 jours suivant la disponibilité d'une mesure corrective ou d'atténuation (un mois après la notification pour les incidents).",
+      "cite_text": "art. 14(1) à 14(7), art. 16",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#014.001"
+    }
+  },
+  {
+    "id": "user_notice",
+    "source": "CRA Art 14(8)",
+    "en": {
+      "text": "A way to inform users of an actively exploited vulnerability or a severe incident, in a machine-readable format where appropriate.",
+      "cite_text": "Art. 14(8)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng#014.008"
+    },
+    "fr": {
+      "text": "Un moyen d'informer les utilisateurs d'une vulnérabilité activement exploitée ou d'un incident grave, dans un format lisible par machine lorsque c'est approprié.",
+      "cite_text": "art. 14(8)",
+      "cite_url": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/fra#014.008"
+    }
+  }
+]
