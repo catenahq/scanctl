@@ -1,0 +1,26 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "acme-app",
+  "creationInfo": {
+    "created": "2026-11-30T10:00:00Z",
+    "creators": ["Tool: trivy-0.58.0", "Organization: Acme"]
+  },
+  "documentDescribes": ["SPDXRef-Root"],
+  "packages": [
+    {"SPDXID": "SPDXRef-Root", "name": "acme-app", "versionInfo": "2.3.1"},
+    {
+      "SPDXID": "SPDXRef-lodash",
+      "name": "lodash",
+      "versionInfo": "4.17.20",
+      "supplier": "Organization: Lodash contributors",
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "Apache-2.0",
+      "externalRefs": [
+        {"referenceCategory": "SECURITY", "referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:lodash:lodash:4.17.20:*:*:*:*:*:*:*"},
+        {"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:npm/lodash@4.17.20"}
+      ]
+    },
+    {"SPDXID": "SPDXRef-other", "name": "other", "versionInfo": "1.0.0", "supplier": "NOASSERTION", "licenseConcluded": "NOASSERTION", "licenseDeclared": "BSD-3-Clause"}
+  ]
+}
