@@ -161,7 +161,7 @@ func TestDismissLeavesAFindingSuppressedOnlyByTheDiffOpen(t *testing.T) {
 	}
 }
 
-// An alert scanctl dismissed reopens when the baseline no longer accepts its
+// An alert scanctl dismissed reopens when the baseline does not accept its
 // finding; one a person dismissed, or one the baseline still accepts, stays as
 // it is.
 func TestReopenReopensOnlyAlertsScanctlDismissedForAFindingNoLongerAccepted(t *testing.T) {
@@ -188,7 +188,7 @@ func TestReopenReopensOnlyAlertsScanctlDismissedForAFindingNoLongerAccepted(t *t
 	}))
 	defer srv.Close()
 
-	// The baseline no longer holds CVE-1; it still holds CVE-9.
+	// The baseline holds CVE-9 and not CVE-1.
 	rep := report("trivy", result("trivy", "CVE-1/redis", "usr/bin/x", 1, false), result("trivy", "CVE-9/redis", "usr/bin/y", 1, false))
 	rep.Runs[0].AutomationDetails = &sarif.AutomationDetails{ID: sarif.ImageCategory("redis:8.10.1")}
 	base := baseline.FromReport(report("trivy", result("trivy", "CVE-9/redis", "usr/bin/y", 1, false)))

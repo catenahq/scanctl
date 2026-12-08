@@ -148,7 +148,8 @@ func (l Line) Newest(tags []string, aged func(tag string) (bool, error)) (string
 }
 
 // Aged reports whether an image created at created is at least Soak old at
-// now. A zero or pre-2000 time (a reproducible build's epoch) counts as aged.
+// now. A zero time, or one before the year 2000 (a reproducible build's
+// epoch), counts as aged.
 func Aged(created, now time.Time) bool {
 	return created.IsZero() || created.Year() < 2000 || now.Sub(created) >= Soak
 }

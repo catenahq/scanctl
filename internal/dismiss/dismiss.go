@@ -122,7 +122,7 @@ func (c Client) Dismiss(ctx context.Context, rep *sarif.Report) (int, error) {
 }
 
 // Reopen reopens every alert this tool dismissed whose finding rep holds and
-// base, the committed baseline, no longer accepts: the alert must show what
+// base, the committed baseline, does not accept: the alert must show what
 // the finding is now. An alert someone else dismissed is left alone, as is
 // one that also locates a finding the baseline still accepts. Returns the
 // count reopened.
