@@ -192,7 +192,7 @@ func TestAnImageEntryAcceptsItsFinding(t *testing.T) {
 }
 
 // unmatchedImageEntrySummary runs scanctl with trivy unable to scan the pinned or
-// listed image and a baseline whose one dated image entry matches nothing, and
+// listed image and a baseline whose one image entry matches nothing, and
 // returns the summary.
 func unmatchedImageEntrySummary(t *testing.T, root string, pins bool, extra ...string) string {
 	t.Helper()

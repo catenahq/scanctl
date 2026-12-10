@@ -36,6 +36,9 @@ func (m *multiFlag) Set(v string) error {
 // version is set via -ldflags at release; "dev" for local builds.
 var version = "dev"
 
+// runScan is the scan runCmd runs; tests swap it for a stub.
+var runScan = runner.Run
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -108,7 +111,9 @@ run flags:
                    image CVEs the change introduces gate. Findings in the
                    repo's own tree gate either way. Empty inside GitHub
                    Actions: read from the event (pull request: its target
-                   branch; push: the commit before it). With no ref, a
+                   branch; push: the commit before it); a pull request or
+                   push whose ref cannot be read gates every image finding.
+                   Otherwise, with no ref, a
                    third-party image finding gates only when a newer tag of
                    its pin's line, at least 7 days old, fixes it and adds no
                    finding at or above the floor; published_images are then
@@ -192,6 +197,7 @@ func runCmd(args []string) int {
 	// baseline stops lining up with the report it is suppressing against.
 	allPins := cfg
 	baseRef := resolveBaseRef(context.Background(), root, *baselineRef)
+	noChangeRun := gradesNoChange(baseRef)
 	baseSha := ""
 	pinsScoped := false
 	if baseRef != "" {
@@ -209,13 +215,16 @@ func runCmd(args []string) int {
 					len(cfg.ImagePins), sha)
 			}
 		}
-	} else {
+	} else if noChangeRun {
 		// The images the repo publishes gate on every fixed finding, like its
 		// own, on a run with no change to grade.
 		cfg.OwnImages = append(cfg.OwnImages, cfg.PublishedImages...)
+	} else {
+		fmt.Fprintf(os.Stderr, "warning: baseline-ref: no ref from the %s event; every image finding gates\n",
+			os.Getenv("GITHUB_EVENT_NAME"))
 	}
 
-	out, err := runner.Run(context.Background(), root, cfg, lock)
+	out, err := runScan(context.Background(), root, cfg, lock)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "run:", err)
 		return 2
@@ -305,7 +314,7 @@ func runCmd(args []string) int {
 	// which is how a scheduled run flags a pin left behind a fix. The rest are
 	// reported. A pull request or push run never reaches the registry.
 	var graded noChange
-	if baseRef == "" {
+	if noChangeRun {
 		graded = gradeNoChange(context.Background(), out.Report, cfg, lock, out.Failed)
 		if graded.reported > 0 || len(graded.behind) > 0 {
 			fmt.Printf("no change to grade: %d pin(s) behind a fixed tag; %d other third-party image finding(s) reported, not gated\n",

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,12 +18,14 @@ import (
 )
 
 // fakeRegistry serves tags per repository and a creation time per ref (zero,
-// which counts as aged, when unset); err fails every call.
+// which counts as aged, when unset); err fails every call, createdErr every
+// creation time lookup.
 type fakeRegistry struct {
-	tags    map[string][]string
-	created map[string]time.Time
-	err     error
-	calls   int
+	tags       map[string][]string
+	created    map[string]time.Time
+	err        error
+	createdErr error
+	calls      int
 }
 
 func (f *fakeRegistry) Tags(_ context.Context, repo string) ([]string, error) {
@@ -32,7 +35,10 @@ func (f *fakeRegistry) Tags(_ context.Context, repo string) ([]string, error) {
 
 func (f *fakeRegistry) Created(_ context.Context, ref string) (time.Time, error) {
 	f.calls++
-	return f.created[ref], f.err
+	if f.err != nil {
+		return time.Time{}, f.err
+	}
+	return f.created[ref], f.createdErr
 }
 
 func useRegistry(t *testing.T, f *fakeRegistry) {
@@ -101,12 +107,17 @@ const (
 	cand = "postgres:18.8-trixie"
 )
 
-// pinReport holds the pin's two gating findings, CVE-1 and CVE-2.
+// pinFindings are the pin's two gating findings, CVE-1 and CVE-2.
+func pinFindings() []sarif.Result {
+	return []sarif.Result{
+		vuln("CVE-1", "libssl3", "8.0", sarif.ImageProperty, pin),
+		vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, pin)}
+}
+
+// pinReport holds pinFindings.
 func pinReport() *sarif.Report {
 	rep := sarif.New()
-	rep.Runs = append(rep.Runs, imageRun(pin,
-		vuln("CVE-1", "libssl3", "8.0", sarif.ImageProperty, pin),
-		vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, pin)))
+	rep.Runs = append(rep.Runs, imageRun(pin, pinFindings()...))
 	return rep
 }
 
@@ -136,14 +147,16 @@ func grade(t *testing.T, rep *sarif.Report) (noChange, map[string]string) {
 
 func TestAPinBehindAFixedTagGatesOnTheFixedFinding(t *testing.T) {
 	useRegistry(t, lineRegistry())
-	calls := useScan(t, map[string][]sarif.Result{cand: {vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, cand)}}, nil)
+	calls := useScan(t, map[string][]sarif.Result{
+		pin:  pinFindings(),
+		cand: {vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, cand)}}, nil)
 	rep := pinReport()
 	g, failed := grade(t, rep)
 	if len(failed) != 0 {
 		t.Fatalf("failed = %v", failed)
 	}
-	if len(*calls) != 1 || len((*calls)[0]) != 1 || (*calls)[0][0] != cand {
-		t.Errorf("scanned %v, want the one candidate %s", *calls, cand)
+	if len(*calls) != 1 || strings.Join((*calls)[0], " ") != pin+" "+cand {
+		t.Errorf("scanned %v, want the pin and its candidate in one scan", *calls)
 	}
 	if len(g.behind) != 1 || g.behind[0] != (behind{pin: pin, candidate: cand, fixed: 1}) {
 		t.Errorf("behind = %+v", g.behind)
@@ -171,7 +184,7 @@ func TestAPinIsNotBehind(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			useRegistry(t, lineRegistry())
-			useScan(t, map[string][]sarif.Result{cand: found}, nil)
+			useScan(t, map[string][]sarif.Result{pin: pinFindings(), cand: found}, nil)
 			rep := pinReport()
 			g, failed := grade(t, rep)
 			if len(failed) != 0 || len(g.behind) != 0 || g.reported != 2 {
@@ -186,11 +199,27 @@ func TestAPinIsNotBehind(t *testing.T) {
 
 func TestACandidateThatAddsOnlyFindingsUnderTheFloorStillFixes(t *testing.T) {
 	useRegistry(t, lineRegistry())
-	useScan(t, map[string][]sarif.Result{cand: {
+	useScan(t, map[string][]sarif.Result{pin: pinFindings(), cand: {
 		vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, cand),
 		vuln("CVE-3", "zlib1g", "5.0", sarif.ImageProperty, cand)}}, nil)
 	if g, _ := grade(t, pinReport()); len(g.behind) != 1 {
 		t.Errorf("behind = %v, want the pin: a medium finding is under the floor", g.behind)
+	}
+}
+
+// The report applies the repo's trivy ignore file; the pin's scan beside its
+// candidate does not. A finding the ignore file hides in the report is the
+// pin's, not one the candidate adds.
+func TestAFindingTheIgnoreFileHidesInThePinIsNotOneTheCandidateAdds(t *testing.T) {
+	useRegistry(t, lineRegistry())
+	useScan(t, map[string][]sarif.Result{
+		pin:  pinFindings(),
+		cand: {vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, cand)}}, nil)
+	rep := sarif.New()
+	rep.Runs = append(rep.Runs, imageRun(pin, vuln("CVE-1", "libssl3", "8.0", sarif.ImageProperty, pin)))
+	g, failed := grade(t, rep)
+	if len(failed) != 0 || len(g.behind) != 1 || g.behind[0] != (behind{pin: pin, candidate: cand, fixed: 1}) {
+		t.Errorf("failed = %v, behind = %+v; want the pin behind on CVE-1", failed, g.behind)
 	}
 }
 
@@ -230,7 +259,9 @@ func TestARegistryOrScanFailureFailsThePin(t *testing.T) {
 		failed map[string]string
 	}{
 		"tag listing":    {&fakeRegistry{err: errors.New("registry down")}, nil},
+		"age lookup":     {&fakeRegistry{tags: lineRegistry().tags, createdErr: errors.New("config unreadable")}, nil},
 		"candidate scan": {lineRegistry(), map[string]string{cand: "exited non-zero without a report"}},
+		"the pin's scan": {lineRegistry(), map[string]string{pin: "exited non-zero without a report"}},
 		"trivy missing":  {lineRegistry(), map[string]string{"trivy-image": "unpinned in tools.lock"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -284,7 +315,9 @@ func noChangeRun(t *testing.T, runs ...sarif.Run) (string, []string) {
 func TestARunWithAPinBehindFails(t *testing.T) {
 	root, args := noChangeRun(t, pinReport().Runs...)
 	useRegistry(t, lineRegistry())
-	useScan(t, map[string][]sarif.Result{cand: {vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, cand)}}, nil)
+	useScan(t, map[string][]sarif.Result{
+		pin:  pinFindings(),
+		cand: {vuln("CVE-2", "libc6", "8.0", sarif.ImageProperty, cand)}}, nil)
 	if code := runCmd(append(args, root)); code != 1 {
 		t.Errorf("exit = %d, want 1", code)
 	}
@@ -301,7 +334,7 @@ func TestARunWithAPinBehindFails(t *testing.T) {
 func TestARunWithAPinNotBehindPasses(t *testing.T) {
 	root, args := noChangeRun(t, pinReport().Runs...)
 	useRegistry(t, lineRegistry())
-	useScan(t, map[string][]sarif.Result{cand: pinReport().Runs[0].Results}, nil)
+	useScan(t, map[string][]sarif.Result{pin: pinFindings(), cand: pinFindings()}, nil)
 	if code := runCmd(append(args, root)); code != 0 {
 		t.Errorf("exit = %d, want 0", code)
 	}
@@ -331,12 +364,37 @@ func TestAPullRequestRunNeverCallsTheRegistry(t *testing.T) {
 	}
 }
 
-func TestARunWithNoChangeGatesAPublishedImageFinding(t *testing.T) {
-	root, args := noChangeRun(t, sarif.Run{Tool: sarif.Tool{Driver: sarif.Driver{Name: "trivy"}}, Results: []sarif.Result{
-		vuln("CVE-5", "libssl3", "8.0", sarif.OwnImageProperty, "ghcr.io/x/app:latest")}})
+func TestAPullRequestRunWithNoBaseRefKeepsTheFullGate(t *testing.T) {
+	root, args := noChangeRun(t, pinReport().Runs...)
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_EVENT_NAME", "pull_request")
+	t.Setenv("GITHUB_BASE_REF", "")
+	reg := lineRegistry()
+	useRegistry(t, reg)
 	if code := runCmd(append(args, root)); code != 1 {
-		t.Errorf("exit = %d, want 1", code)
+		t.Errorf("exit = %d, want 1: both findings gate", code)
 	}
+	if reg.calls != 0 {
+		t.Errorf("a pull request run called the registry %d time(s)", reg.calls)
+	}
+	if out := fileOf(t, args, "-out"); strings.Contains(out, sarif.NoChangeToGrade) {
+		t.Errorf("a pull request run graded no change:\n%s", out)
+	}
+}
+
+// useRun makes runCmd's scan a stub that finds nothing, and returns the config
+// each call scanned with.
+func useRun(t *testing.T) *[]config.Config {
+	t.Helper()
+	var cfgs []config.Config
+	old := runScan
+	runScan = func(_ context.Context, _ string, cfg config.Config, _ runner.Lock) (*runner.Outcome, error) {
+		cfgs = append(cfgs, cfg)
+		return &runner.Outcome{Report: sarif.New(), Skipped: map[string]string{}, Failed: map[string]string{},
+			Incomplete: map[sarif.Category]bool{}}, nil
+	}
+	t.Cleanup(func() { runScan = old })
+	return &cfgs
 }
 
 // published adds a published image to the config unrunnableScan wrote.
@@ -352,16 +410,21 @@ func published(t *testing.T, args []string) {
 	}
 }
 
-func TestOnlyARunWithNoChangeScansAPublishedImage(t *testing.T) {
+func TestOnlyARunWithNoChangeScansAPublishedImageAsAnOwnImage(t *testing.T) {
+	const ref = "ghcr.io/x/app:latest"
 	_, args := unrunnableScan(t)
 	published(t, args)
 	root, sha := gitRepo(t)
+	cfgs := useRun(t)
 	runCmd(append(args, root))
-	if s := fileOf(t, args, "-summary"); !strings.Contains(s, "- trivy-image: unpinned in tools.lock") {
-		t.Errorf("a run with no change did not scan the published image:\n%s", s)
-	}
 	runCmd(append(args, "-baseline-ref", sha, root))
-	if s := fileOf(t, args, "-summary"); strings.Contains(s, "trivy-image") {
-		t.Errorf("a pull request run scanned the published image:\n%s", s)
+	if len(*cfgs) != 2 {
+		t.Fatalf("scanned %d time(s), want 2", len(*cfgs))
+	}
+	if c := (*cfgs)[0]; !slices.Contains(c.OwnImages, ref) || slices.Contains(c.Images, ref) {
+		t.Errorf("a run with no change scanned own images %v and images %v, want %s an own image", c.OwnImages, c.Images, ref)
+	}
+	if c := (*cfgs)[1]; slices.Contains(c.OwnImages, ref) || slices.Contains(c.Images, ref) {
+		t.Errorf("a pull request run scanned the published image: own images %v, images %v", c.OwnImages, c.Images)
 	}
 }
