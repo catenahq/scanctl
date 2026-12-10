@@ -103,6 +103,23 @@ func resolveBaseRef(ctx context.Context, root, flag string) string {
 	return ""
 }
 
+// gradesNoChange reports whether a run compared with baseRef grades no change.
+// A pull request or push run whose ref could not be read does not: it keeps
+// the full gate and never calls a registry.
+func gradesNoChange(baseRef string) bool {
+	if baseRef != "" {
+		return false
+	}
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return true
+	}
+	switch os.Getenv("GITHUB_EVENT_NAME") {
+	case "pull_request", "pull_request_target", "push":
+		return false
+	}
+	return true
+}
+
 // pushEvent is the part of a GitHub push event payload resolveBaseRef reads.
 type pushEvent struct {
 	Before     string `json:"before"`

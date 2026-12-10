@@ -172,7 +172,8 @@ Inside GitHub Actions, with no `--baseline-ref` given, scanctl reads the ref
 from the event: a pull request diffs against `origin/<base>`, a push against
 the commit the branch held before it (or the default branch, when the push
 created the branch or that commit is not in the clone). A pull request or push
-run never calls a registry.
+run never calls a registry; one whose ref cannot be read is compared with
+nothing, and every image finding gates.
 
 A run with no ref -- scheduled, manual, or outside Actions -- grades no
 change. A third-party image finding then gates only when its pin is behind: a
@@ -196,11 +197,12 @@ reviewed move, never an alarm. The candidate is the newest in-line tag
 strictly newer than the pin whose image config `Created` (linux/amd64 for an
 index) is at least 7 days old; a zero or pre-2000 `Created` counts as old. A
 floating tag, a tag without digits, a pre-release and a date or hash suffix
-get no candidate. Candidates are scanned in one image scan, without the
-repo's trivy ignore file, and their findings reach neither the SARIF, the
-upload set nor the alert dismissal. The registry is read with the credentials
+get no candidate. Candidates and their pins are scanned in one image scan,
+without the repo's trivy ignore file, so a finding the ignore file hides in a
+pin does not count as one its candidate adds. That scan's findings reach
+neither the SARIF, the upload set nor the alert dismissal. The registry is read with the credentials
 docker or the cloud helpers hold (the default keychain). A failed tag listing,
-age lookup or candidate scan, after one retry, fails the run and is listed
+age lookup or scan, after one retry, fails the run and is listed
 under "Scanners that did not run": an unknown is never "not behind".
 
 A dependency vulnerability in an image is matched across the two scans by
