@@ -43,16 +43,15 @@ type noChange struct {
 // image finding is suppressed (kind: external, NoChangeToGrade) and stays in
 // the report. Own-image and tree findings are never touched.
 //
-// The newer tags are scanned in one runner.ScanImages call whose report is
-// read here and dropped: it never reaches the written SARIF, the upload set or
-// the dismiss logic. A failed tag listing, age lookup or candidate scan is
-// recorded in failed under the pin's ref, which fails the run: an unknown is
-// never read as "not behind".
+// The newer tags and their pins are scanned in one runner.ScanImages call
+// whose report is read here and dropped: it never reaches the written SARIF,
+// the upload set or the dismiss logic. A failed tag listing, age lookup or
+// scan is recorded in failed under the pin's ref, which fails the run: an
+// unknown is never read as "not behind".
 func gradeNoChange(ctx context.Context, rep *sarif.Report, cfg config.Config, lock runner.Lock, failed map[string]string) noChange {
 	floor := cfg.Gate.Floor.Rank()
-	// gating holds each pin's gating finding keys, all every finding key of it.
+	// gating holds each pin's gating finding keys.
 	gating := map[string]map[string]bool{}
-	all := map[string]map[string]bool{}
 	for _, run := range rep.Runs {
 		tool := run.Tool.Driver.Name
 		rules := run.RulesByID()
@@ -62,10 +61,6 @@ func gradeNoChange(ctx context.Context, rep *sarif.Report, cfg config.Config, lo
 				continue
 			}
 			k := imageKey(tool, r, ref)
-			if all[ref] == nil {
-				all[ref] = map[string]bool{}
-			}
-			all[ref][k] = true
 			if r.Suppressed() || cfg.Tools[tool].Mode != config.ModeBlock || sarif.FixedVersion(tool, r) == "" ||
 				gate.Severity(tool, rules, r).Rank() < floor {
 				continue
@@ -113,12 +108,14 @@ func gradeNoChange(ctx context.Context, rep *sarif.Report, cfg config.Config, lo
 		found, scanned := scanCandidateTags(ctx, cfg, lock, candidate, failed)
 		for _, ref := range refs {
 			cand, ok := candidate[ref]
-			if !ok || !scanned[cand] {
+			if !ok || !scanned[ref] {
 				continue
 			}
+			// Against the pin scanned like its candidate: a finding the trivy
+			// ignore file hides in the report is still the pin's.
 			adds := false
 			for k, sev := range found[cand] {
-				if !all[ref][k] && sev.Rank() >= floor {
+				if _, had := found[ref][k]; !had && sev.Rank() >= floor {
 					adds = true
 				}
 			}
@@ -150,29 +147,30 @@ func gradeNoChange(ctx context.Context, rep *sarif.Report, cfg config.Config, lo
 	return res
 }
 
-// scanCandidateTags scans every candidate tag in one image scan, with no pins
-// and no trivy ignore file, and returns each tag's finding keys with their
-// severity, and which tags scanned. A tag that did not scan records its pin in
-// failed.
+// scanCandidateTags scans every candidate tag and its pin in one image scan,
+// with no image pins and no trivy ignore file, so both sides hold every finding
+// they carry. It returns each image's finding keys with their severity, and the
+// pins that scanned along with their candidate. A pin whose own or candidate
+// scan did not complete is recorded in failed.
 func scanCandidateTags(ctx context.Context, cfg config.Config, lock runner.Lock, candidate map[string]string, failed map[string]string) (map[string]map[string]config.Severity, map[string]bool) {
 	scan := cfg
 	scan.Images = nil
 	scan.ImagePins = nil
 	scan.OwnImages = nil
-	for _, cand := range candidate {
-		scan.Images = append(scan.Images, cand)
+	images := map[string]bool{}
+	for ref, cand := range candidate {
+		images[ref] = true
+		images[cand] = true
+	}
+	for image := range images {
+		scan.Images = append(scan.Images, image)
 	}
 	sort.Strings(scan.Images)
 	out, err := scanCandidates(ctx, ".", scan, lock)
-	fail := func(why func(cand string) string) {
-		for ref, cand := range candidate {
-			if reason := why(cand); reason != "" {
-				failed[ref] = "newer tag " + cand + ": " + reason
-			}
-		}
-	}
 	if err != nil {
-		fail(func(string) string { return err.Error() })
+		for ref, cand := range candidate {
+			failed[ref] = "newer tag " + cand + ": " + err.Error()
+		}
 		return nil, nil
 	}
 	for _, w := range out.Warnings {
@@ -189,31 +187,39 @@ func scanCandidateTags(ctx context.Context, cfg config.Config, lock runner.Lock,
 		}
 		rules := run.RulesByID()
 		for _, r := range run.Results {
-			cand, ok := r.Properties[sarif.ImageProperty].(string)
+			image, ok := r.Properties[sarif.ImageProperty].(string)
 			if !ok {
 				continue
 			}
-			if found[cand] == nil {
-				found[cand] = map[string]config.Severity{}
+			if found[image] == nil {
+				found[image] = map[string]config.Severity{}
 			}
-			found[cand][imageKey(tool, r, cand)] = gate.Severity(tool, rules, r)
+			found[image][imageKey(tool, r, image)] = gate.Severity(tool, rules, r)
 		}
 	}
-	scanned := map[string]bool{}
-	fail(func(cand string) string {
+	notScanned := func(image string) string {
 		switch {
-		case out.Failed[cand] != "":
-			return out.Failed[cand]
+		case out.Failed[image] != "":
+			return out.Failed[image]
 		case out.Failed["trivy-image"] != "":
 			return out.Failed["trivy-image"]
 		case out.Skipped["trivy-image"] != "":
 			return out.Skipped["trivy-image"]
-		case !categories[sarif.ImageCategory(cand)]:
+		case !categories[sarif.ImageCategory(image)]:
 			return "the scan produced no report"
 		}
-		scanned[cand] = true
 		return ""
-	})
+	}
+	scanned := map[string]bool{}
+	for ref, cand := range candidate {
+		if why := notScanned(cand); why != "" {
+			failed[ref] = "newer tag " + cand + ": " + why
+		} else if why := notScanned(ref); why != "" {
+			failed[ref] = "newer tag " + cand + ": the pin's scan without the ignore file: " + why
+		} else {
+			scanned[ref] = true
+		}
+	}
 	return found, scanned
 }
 
