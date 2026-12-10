@@ -148,7 +148,7 @@ func TestDismissLeavesAFindingSuppressedOnlyByTheDiffOpen(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	for _, why := range []string{sarif.PresentBefore, sarif.NoFixedVersion} {
+	for _, why := range []string{sarif.PresentBefore, sarif.NoChangeToGrade} {
 		r := result("trivy", "CVE-2026-1", "oauth2-proxy/oauth2-proxy", 1, false)
 		r.Suppressions = []sarif.Suppression{{Kind: "external", Justification: why}}
 		c := Client{BaseURL: srv.URL, Owner: "o", Repo: "r", Token: "secret", HTTPClient: srv.Client()}
@@ -161,9 +161,10 @@ func TestDismissLeavesAFindingSuppressedOnlyByTheDiffOpen(t *testing.T) {
 	}
 }
 
-// An alert scanctl dismissed reopens when its acceptance expires; one a person
-// dismissed, or one whose entry is still live, stays as it is.
-func TestReopenReopensOnlyAlertsScanctlDismissedForAnExpiredEntry(t *testing.T) {
+// An alert scanctl dismissed reopens when the baseline does not accept its
+// finding; one a person dismissed, or one the baseline still accepts, stays as
+// it is.
+func TestReopenReopensOnlyAlertsScanctlDismissedForAFindingNoLongerAccepted(t *testing.T) {
 	var reopened []int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -187,13 +188,13 @@ func TestReopenReopensOnlyAlertsScanctlDismissedForAnExpiredEntry(t *testing.T) 
 	}))
 	defer srv.Close()
 
-	// CVE-1 gates again because its entry expired; CVE-9 is accepted by a live entry.
-	rep := report("trivy", result("trivy", "CVE-1/redis", "usr/bin/x", 1, false), result("trivy", "CVE-9/redis", "usr/bin/y", 1, true))
+	// The baseline holds CVE-9 and not CVE-1.
+	rep := report("trivy", result("trivy", "CVE-1/redis", "usr/bin/x", 1, false), result("trivy", "CVE-9/redis", "usr/bin/y", 1, false))
 	rep.Runs[0].AutomationDetails = &sarif.AutomationDetails{ID: sarif.ImageCategory("redis:8.10.1")}
-	expired := []baseline.Entry{{Tool: "trivy", Result: result("trivy", "CVE-1/redis", "usr/bin/x", 1, false)}}
+	base := baseline.FromReport(report("trivy", result("trivy", "CVE-9/redis", "usr/bin/y", 1, false)))
 
 	c := Client{BaseURL: srv.URL, Owner: "o", Repo: "r", Token: "t", HTTPClient: srv.Client()}
-	n, err := c.Reopen(context.Background(), rep, expired)
+	n, err := c.Reopen(context.Background(), rep, base)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}

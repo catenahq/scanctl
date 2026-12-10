@@ -8,7 +8,8 @@ output into one SARIF report. README.md says what it runs.
 - The gate blocks every finding the change can fix; only a CVE inside a pinned third-party image is graded against
   the commit before the change.
 - Gate logic lives in scanctl, never in a repo's workflow YAML or suppression file.
-- A run with nothing to compare against (scheduled, manual, local) fails on fixable CRITICAL and HIGH image CVEs; a
+- A run with nothing to compare against (scheduled, manual, local) fails on a third-party image CVE only when a newer
+  tag of the pin's line, at least 7 days old, fixes it, and on every fixable own or published image CVE; a
   pull request or push run gates only on what the change adds.
 
 ## CRA texts

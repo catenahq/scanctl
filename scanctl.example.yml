@@ -60,6 +60,12 @@ tools:
 #     pattern: 'keycloak_image_tag: "([^"]+)"'
 #     repo: quay.io/phasetwo/phasetwo-keycloak
 
+# Images this repo publishes. A run with no change to grade (scheduled,
+# manual, local) scans them like --own-image refs: every fixed finding at or
+# above the floor gates. A pull request or push run does not scan them.
+# published_images:
+#   - ghcr.io/catenahq/some-app:latest
+
 # Directory names skipped during detection (matched anywhere in the tree).
 # Vendored + generated files are additionally skipped via go-enry, so this list
 # only needs project-specific extras.

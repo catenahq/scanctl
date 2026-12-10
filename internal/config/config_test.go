@@ -92,6 +92,20 @@ func TestLoadImagesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestLoadPublishedImages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scanctl.yml")
+	if err := os.WriteFile(path, []byte("published_images:\n  - ghcr.io/x/app:latest\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.PublishedImages) != 1 || cfg.PublishedImages[0] != "ghcr.io/x/app:latest" || len(cfg.Images) != 0 {
+		t.Errorf("published = %v, images = %v; want the one published ref only", cfg.PublishedImages, cfg.Images)
+	}
+}
+
 func TestLoadImagePinsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "scanctl.yml")

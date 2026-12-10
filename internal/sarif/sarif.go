@@ -135,7 +135,7 @@ type Result struct {
 
 // Suppression marks a result the producing tool suppressed. Kind is "inSource"
 // (e.g. nosemgrep) or "external" (scanctl's own); Justification says which of
-// scanctl's reasons applied (AcceptedInBaseline, PresentBefore, NoFixedVersion).
+// scanctl's reasons applied (AcceptedInBaseline, PresentBefore, NoChangeToGrade).
 type Suppression struct {
 	Kind          string `json:"kind,omitempty"`
 	Justification string `json:"justification,omitempty"`
@@ -143,13 +143,13 @@ type Suppression struct {
 
 // Justifications scanctl records on its external suppressions.
 const (
-	// AcceptedInBaseline: listed in the committed baseline: accepted until its date, or for good when a tree entry has none.
+	// AcceptedInBaseline: listed in the committed baseline.
 	AcceptedInBaseline = "accepted in the committed scanctl baseline"
 	// PresentBefore: an image finding the commit before the change already had.
 	PresentBefore = "present before this change"
-	// NoFixedVersion: an image finding with no fixed version, on a run that
-	// grades no change.
-	NoFixedVersion = "image finding with no fixed version on a run that grades no change"
+	// NoChangeToGrade: a third-party image finding, on a run that grades no
+	// change, that no newer tag of its pin's line fixes.
+	NoChangeToGrade = "third-party image finding no newer tag of its pin's line fixes, on a run that grades no change"
 )
 
 // Suppressed reports whether this result is suppressed (in source or by a

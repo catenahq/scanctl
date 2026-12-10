@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/catenahq/scanctl/internal/sarif"
 )
@@ -97,6 +96,7 @@ const trivyImageMessage = "Package: libssl3\nInstalled Version: 3.5.7-r0\nVulner
 func imageScan(t *testing.T, fixed string) (root string, args []string) {
 	t.Helper()
 	t.Setenv("GITHUB_ACTIONS", "")
+	useRegistry(t, &fakeRegistry{})
 	root = t.TempDir()
 	dir := t.TempDir()
 	var b strings.Builder
@@ -145,10 +145,16 @@ func fileOf(t *testing.T, args []string, flag string) string {
 	return ""
 }
 
-func TestARunThatGradesNoChangeFailsOnAnImageVulnerabilityWithAFix(t *testing.T) {
+func TestARunThatGradesNoChangeReportsAnImageVulnerabilityNoNewerTagFixes(t *testing.T) {
 	root, args := imageScan(t, "3.5.8-r0")
-	if code := runCmd(append(args, root)); code != 1 {
-		t.Errorf("exit = %d, want 1: a fixable image vulnerability gates when no change is graded", code)
+	if code := runCmd(append(args, root)); code != 0 {
+		t.Errorf("exit = %d, want 0: no newer tag of the pin's line fixes it", code)
+	}
+	if out := fileOf(t, args, "-out"); !strings.Contains(out, sarif.NoChangeToGrade) {
+		t.Errorf("SARIF does not report the finding as not gated:\n%s", out)
+	}
+	if s := fileOf(t, args, "-summary"); !strings.Contains(s, "1 other third-party image finding(s) reported, not gated") {
+		t.Errorf("summary does not count the reported finding:\n%s", s)
 	}
 }
 
@@ -174,34 +180,14 @@ func baselineFor(t *testing.T, extra string) []string {
 	return []string{"-baseline", p}
 }
 
-func TestAnImageFindingAcceptedUntilAFutureDateIsSuppressed(t *testing.T) {
+func TestAnImageEntryAcceptsItsFinding(t *testing.T) {
 	root, args := imageScan(t, "3.5.8-r0")
-	args = append(args, baselineFor(t, `,"acceptedUntil":"2999-01-01"`)...)
+	args = append(args, baselineFor(t, "")...)
 	if code := runCmd(append(args, root)); code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	if out := fileOf(t, args, "-out"); !strings.Contains(out, sarif.AcceptedInBaseline) {
 		t.Errorf("SARIF does not mark the finding accepted in the baseline:\n%s", out)
-	}
-}
-
-func TestAnImageFindingAcceptedUntilYesterdayGatesAgain(t *testing.T) {
-	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
-	root, args := imageScan(t, "3.5.8-r0")
-	args = append(args, baselineFor(t, `,"acceptedUntil":"`+yesterday+`"`)...)
-	if code := runCmd(append(args, root)); code != 1 {
-		t.Errorf("exit = %d, want 1: an expired entry accepts nothing", code)
-	}
-	if s := fileOf(t, args, "-summary"); !strings.Contains(s, "### Expired baseline entries (1)") {
-		t.Errorf("summary does not list the expired entry:\n%s", s)
-	}
-}
-
-func TestAnUndatedImageEntryAcceptsNothing(t *testing.T) {
-	root, args := imageScan(t, "3.5.8-r0")
-	args = append(args, baselineFor(t, "")...)
-	if code := runCmd(append(args, root)); code != 1 {
-		t.Errorf("exit = %d, want 1: an image entry needs a date", code)
 	}
 }
 
@@ -229,7 +215,7 @@ func unmatchedImageEntrySummary(t *testing.T, root string, pins bool, extra ...s
 	}
 	args := []string{"-config", cfg, "-lock", lock, "-out", filepath.Join(dir, "out.sarif"),
 		"-summary", filepath.Join(dir, "summary.md")}
-	args = append(args, baselineFor(t, `,"acceptedUntil":"2999-01-01"`)...)
+	args = append(args, baselineFor(t, "")...)
 	args = append(args, extra...)
 	runCmd(append(args, root))
 	return fileOf(t, args, "-summary")
@@ -254,7 +240,7 @@ func TestAnUnmatchedImageEntryIsStaleWhenEveryImageWasScanned(t *testing.T) {
 	msg, _ := json.Marshal(fmt.Sprintf(trivyImageMessage, "3.5.8-r0"))
 	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"trivy"}},"results":[` +
 		`{"ruleId":"CVE-9/redis","message":{"text":` + string(msg) + `},` +
-		`"properties":{"image":"redis:7","acceptedUntil":"2999-01-01"}}]}]}`
+		`"properties":{"image":"redis:7"}}]}]}`
 	if err := os.WriteFile(args[len(args)-1], []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

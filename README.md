@@ -120,7 +120,6 @@ scanctl run --out out.sarif --upload-dir out-sarif/ .  # upload set: <=20 runs p
 scanctl run --baseline-ref origin/main .            # image CVEs gate only if new vs the merge-base
 scanctl run --baseline .scanctl/baseline.sarif .   # accepted findings never gate
 scanctl run --import codeql.sarif .                 # fold in external SARIF
-scanctl accept --until 2026-12-31 scanctl.sarif     # accept a run's gating image findings until a date
 scanctl refresh-digests                       # pin the sha256 of each release file of tools.lock's versions
 scanctl cra .                                 # CRA report of a directory, an SBOM file or an image (see "CRA scan")
 scanctl cra -lang fr -json cra.json -sarif cra.sarif sbom.cdx.json
@@ -156,7 +155,10 @@ it was already there.
 An image the repo builds itself is the repo's to fix too. `--own-image <ref>`
 (repeatable) scans it with the other images, and its CVEs gate on every run:
 no base scan suppresses them. It is a flag rather than config because the ref
-exists only once the workflow has built it.
+exists only once the workflow has built it. An image the repo has already
+published is listed under `published_images:` instead: a run with no change
+to grade scans it as an own image, and a pull request or push run does not
+scan it.
 
 A CVE in a third-party image the repo pins (`images:` / `image_pins:`) is
 upstream's to fix, so it gates only when a change introduces it.
@@ -169,15 +171,37 @@ degrades to the full gate (stricter, never looser) with a warning.
 Inside GitHub Actions, with no `--baseline-ref` given, scanctl reads the ref
 from the event: a pull request diffs against `origin/<base>`, a push against
 the commit the branch held before it (or the default branch, when the push
-created the branch or that commit is not in the clone). A run with no ref --
-scheduled, manual, or outside Actions -- grades no change, so it grades the
-images as they are: every third-party image vulnerability at or above the floor
-that has a fixed version fails it. That is where a CVE published against an
-image nobody touched surfaces. An image finding with no fixed version, such as
-a placeholder key trivy finds in an image, is reported without gating. A CVE no
-image tag ships the fix for yet is accepted, for a while, in the committed
-baseline. Every caller, the shared workflow or an inline `scanctl run`, gets
-the same behaviour.
+created the branch or that commit is not in the clone). A pull request or push
+run never calls a registry.
+
+A run with no ref -- scheduled, manual, or outside Actions -- grades no
+change. A third-party image finding then gates only when its pin is behind: a
+newer tag of the pin's line, at least 7 days old, lacks the finding and adds
+none at or above the floor. Every other third-party image finding is reported,
+suppressed in the SARIF (`kind: external`) without gating, and stays in the
+summary, the SARIF and the upload set. The summary lists the pins behind a
+fixed tag under "Pins behind a fixed tag", as `pin -> candidate: N finding(s)
+fixed`, and counts the findings reported. Own and published images gate on
+every fixed finding. Every caller, the shared workflow or an inline `scanctl
+run`, gets the same behaviour.
+
+A pin's line is read from its tag, with any digest dropped: a prefix before
+the first digit (`v`, `stable-`), a version (the longest run of
+dot-separated numbers) and a suffix (the rest: `-trixie`, `-pg18-trixie`,
+`-alpine3.22`). A tag is in the line when the repository, prefix and suffix
+match exactly, it has as many version parts, and the first part matches when
+there are two or more parts: `postgres:18.8-trixie` is in the line of
+`postgres:18.7-trixie`, `19.0-trixie` and `18.7.1-trixie` are not. A major is a
+reviewed move, never an alarm. The candidate is the newest in-line tag
+strictly newer than the pin whose image config `Created` (linux/amd64 for an
+index) is at least 7 days old; a zero or pre-2000 `Created` counts as old. A
+floating tag, a tag without digits, a pre-release and a date or hash suffix
+get no candidate. Candidates are scanned in one image scan, without the
+repo's trivy ignore file, and their findings reach neither the SARIF, the
+upload set nor the alert dismissal. The registry is read with the credentials
+docker or the cloud helpers hold (the default keychain). A failed tag listing,
+age lookup or candidate scan, after one retry, fails the run and is listed
+under "Scanners that did not run": an unknown is never "not behind".
 
 A dependency vulnerability in an image is matched across the two scans by
 advisory, package, and image repository. The match ignores the installed
@@ -195,13 +219,12 @@ accept the finding again if it came back, so it is removed instead. A missing
 baseline file is a no-op. The shared workflow exposes it as the `baseline`
 input, defaulting to `.scanctl/baseline.sarif`.
 
-An entry may carry an `acceptedUntil` date (`YYYY-MM-DD`) in its properties.
-After that date it accepts nothing, the summary lists it under "Expired
-baseline entries", and its finding gates again. An entry for a third-party
-image finding needs a date: without one it accepts nothing. A run that scanned
-only the pins its change touched leaves image entries alone; a run that scanned
-every image (a scheduled one) fails on an image entry it no longer produces,
-like any other stale entry.
+Entries cover tree and image findings alike and carry no date. An image entry
+is the hand-written way through for a third-party image finding that gates: a
+bump that adds a CVE, or a pin held on purpose. A run that scanned only the
+pins its change touched leaves image entries alone; a run that scanned every
+image (a scheduled one) fails on an image entry it no longer produces, like
+any other stale entry.
 
 GitHub's code-scanning SARIF ingestion does **not** act on `kind: external`
 suppressions -- confirmed empirically (a baselined finding stays open on the
@@ -216,8 +239,9 @@ reflects what the baseline says is already known. Matching is coarser than the
 baseline's own fingerprint (tool + rule + file + line, no message text --
 that's all the alerts API exposes), so it can only ever close an alert that
 would already gate-pass; it never touches an unsuppressed finding. An alert it
-dismissed reopens when its entry expires, so the Security tab shows what the
-run fails on; an alert someone else dismissed is left alone. Requires
+dismissed reopens when the report holds its finding and the baseline no longer
+accepts it, so the Security tab shows what the run fails on; an alert someone
+else dismissed is left alone. Requires
 `GITHUB_REPOSITORY` + `GH_TOKEN`/`GITHUB_TOKEN` (both already present in
 Actions); a no-op outside that environment, and always skipped on
 `pull_request` events -- a feature-branch run is never the source of truth for
@@ -226,9 +250,10 @@ default (`dismiss-baseline: true`) whenever `baseline` is set.
 
 #### Seeding or regenerating a baseline
 
-This recipe seeds the findings in the repo's own tree. Third-party image
-findings carry no end date here, so they would accept nothing: they go through
-`scanctl accept` (below).
+This recipe seeds every finding a run produces, in the repo's own tree and in
+its images. Third-party image findings rarely need an entry: a run with no
+change to grade gates one only while its pin is behind a fixed tag, and moving
+the pin is the fix.
 
 ```sh
 scanctl run --profile full --out current.sarif --sbom /tmp/sbom.json \
@@ -252,25 +277,6 @@ consumer repo's own `.scanctl/README.md` should record repo-specific context
 (what's baselined here and why) and link back here for the mechanism, rather
 than restating it -- see `catenahq/docs/.scanctl/README.md` for an example of
 that split.
-
-#### Accepting image findings
-
-A CVE no image tag fixes yet fails the scheduled run until it is accepted.
-Download the scheduled run's `scanctl-results` artifact and run:
-
-```sh
-scanctl accept --until 2026-12-31 scanctl.sarif
-```
-
-It reads the SARIF, writes each third-party image finding that gates (a fixed
-version, at or above the floor, from a block-mode tool) into
-`.scanctl/baseline.sarif` dated `--until`, and prints how many entries it
-added, renewed, removed and kept. A live entry keeps its date, an expired one
-takes the new date, and an entry the SARIF no longer reports is dropped when
-the SARIF holds a run that scanned every image. Entries for the repo's own tree
-are untouched. Flags: `--until` (required, after today), `--config` (default
-`scanctl.yml`), `--baseline` (default `.scanctl/baseline.sarif`). Review the
-diff, then commit it.
 
 ### Image scanning: `images` and `image_pins`
 
@@ -346,9 +352,9 @@ scan means a suppression the operator wrote once takes effect in half the run,
 with nothing in the output saying which half. The cost is that an entry
 justified for one context applies in the other, so a CVE id suppressed because
 an image vendors an unpatched copy also stops gating on a first-party
-dependency of the same id. Keep the entries time-boxed (`expired_at`, snake
-case; trivy 0.74 silently ignores `expiredAt`, so such an entry never lapses):
-trivy stops honouring an entry once it lapses, which is what bounds that.
+dependency of the same id. Scope an entry in `.trivyignore.yaml` to what it
+was written for, with `paths` (a file the finding sits in) or `purls` (a
+package, e.g. `pkg:deb/debian/libssl3`), so it does not reach the other half.
 
 ### External SARIF (CodeQL and friends)
 
@@ -496,7 +502,7 @@ Data sources:
 ## Layout
 
 ```
-cmd/scanctl       CLI (run | accept | refresh-digests | cra | version)
+cmd/scanctl       CLI (run | refresh-digests | cra | version)
 internal/cra      CRA checklist and citations, the cra scan and its reports
 internal/sbom     CycloneDX and SPDX JSON reader
 internal/exploited KEV, EUVD and EPSS feeds and their cache
@@ -510,6 +516,7 @@ internal/sarif    minimal SARIF 2.1.0 types (+ suppressions, properties,
 internal/report   merged SARIF writer + markdown summary
 internal/gate     security-severity / level floor -> exit code
 internal/baseline fingerprint diff (base-commit scan or committed baseline)
+internal/pinline  a pinned tag's line and its newest aged tag, read from the registry
 tools.lock        pinned scanner versions and release-file digests (Renovate-managed, embedded)
 ```
 

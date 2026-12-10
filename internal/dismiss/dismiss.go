@@ -121,20 +121,22 @@ func (c Client) Dismiss(ctx context.Context, rep *sarif.Report) (int, error) {
 	return n, nil
 }
 
-// Reopen reopens every alert this tool dismissed whose finding now matches an
-// expired baseline entry: the entry accepts nothing, so the finding gates and
-// its alert must show open. An alert someone else dismissed is left alone.
-// Returns the count reopened.
-func (c Client) Reopen(ctx context.Context, rep *sarif.Report, expired []baseline.Entry) (int, error) {
-	gone := map[string]bool{}
-	for _, e := range expired {
-		gone[sarif.Fingerprint(e.Tool, e.Result)] = true
+// Reopen reopens every alert this tool dismissed whose finding rep holds and
+// base, the committed baseline, does not accept: the alert must show what
+// the finding is now. An alert someone else dismissed is left alone, as is
+// one that also locates a finding the baseline still accepts. Returns the
+// count reopened.
+func (c Client) Reopen(ctx context.Context, rep *sarif.Report, base baseline.Set) (int, error) {
+	left := make(baseline.Set, len(base))
+	for k, v := range base {
+		left[k] = v
 	}
-	wanted := map[string]bool{}
+	accepted := map[string]bool{}
+	unaccepted := map[string]bool{}
 	for _, run := range rep.Runs {
 		tool := run.UploadTool()
 		for _, r := range run.Results {
-			if acceptedInBaseline(r) || len(r.Locations) == 0 || !gone[sarif.Fingerprint(run.Tool.Driver.Name, r)] {
+			if len(r.Locations) == 0 {
 				continue
 			}
 			pl := r.Locations[0].PhysicalLocation
@@ -142,7 +144,19 @@ func (c Client) Reopen(ctx context.Context, rep *sarif.Report, expired []baselin
 			if pl.Region != nil {
 				line = pl.Region.StartLine
 			}
-			wanted[matchKey(tool, r.RuleID, pl.ArtifactLocation.URI, line)] = true
+			k := matchKey(tool, r.RuleID, pl.ArtifactLocation.URI, line)
+			if fp := sarif.Fingerprint(run.Tool.Driver.Name, r); left[fp] > 0 || acceptedInBaseline(r) {
+				left[fp]--
+				accepted[k] = true
+			} else {
+				unaccepted[k] = true
+			}
+		}
+	}
+	wanted := map[string]bool{}
+	for k := range unaccepted {
+		if !accepted[k] {
+			wanted[k] = true
 		}
 	}
 	if len(wanted) == 0 {

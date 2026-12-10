@@ -14,7 +14,6 @@ import (
 	"github.com/catenahq/scanctl/internal/baseline"
 	"github.com/catenahq/scanctl/internal/config"
 	"github.com/catenahq/scanctl/internal/runner"
-	"github.com/catenahq/scanctl/internal/sarif"
 )
 
 // baselineRefSet scans the images pinned at the merge-base of HEAD and ref, in
@@ -102,26 +101,6 @@ func resolveBaseRef(ctx context.Context, root, flag string) string {
 		}
 	}
 	return ""
-}
-
-// reportUnfixedImageFindings marks suppressed (kind: external) the third-party
-// image findings that have no fixed version, on a run that grades no change:
-// nothing upstream has shipped can fix them. An image finding with a fixed
-// version stays unsuppressed and gates. The marked findings stay in the report
-// and the SARIF. Returns how many it marked.
-func reportUnfixedImageFindings(rep *sarif.Report) int {
-	n := 0
-	for ri := range rep.Runs {
-		tool := rep.Runs[ri].Tool.Driver.Name
-		for i := range rep.Runs[ri].Results {
-			r := &rep.Runs[ri].Results[i]
-			if _, ok := r.Properties[sarif.ImageProperty]; ok && !r.Suppressed() && sarif.FixedVersion(tool, *r) == "" {
-				r.Suppressions = append(r.Suppressions, sarif.Suppression{Kind: "external", Justification: sarif.NoFixedVersion})
-				n++
-			}
-		}
-	}
-	return n
 }
 
 // pushEvent is the part of a GitHub push event payload resolveBaseRef reads.

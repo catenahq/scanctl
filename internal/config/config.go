@@ -75,6 +75,10 @@ type Config struct {
 	// (the ref exists only once the workflow has built it). Their findings gate
 	// on every run, like the tree's.
 	OwnImages []string `yaml:"-"`
+	// PublishedImages are images the repo publishes. A run with no change to
+	// grade scans them as own images, so their findings gate; a pull request
+	// or push run does not scan them.
+	PublishedImages []string `yaml:"published_images"`
 	// License tunes the trivy-license pass.
 	License LicenseConfig `yaml:"license"`
 	// Upload targets the aggregation plane (P2/P3); empty = serverless (v1).
@@ -219,6 +223,9 @@ func Load(path string) (Config, error) {
 	}
 	if fromFile.ImagePins != nil {
 		cfg.ImagePins = fromFile.ImagePins
+	}
+	if fromFile.PublishedImages != nil {
+		cfg.PublishedImages = fromFile.PublishedImages
 	}
 	if fromFile.License.Ignored != nil {
 		cfg.License = fromFile.License
