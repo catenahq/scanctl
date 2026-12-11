@@ -1,6 +1,6 @@
 module github.com/catenahq/scanctl
 
-go 1.26
+go 1.26.12
 
 require (
 	github.com/go-enry/go-enry/v2 v2.9.6
