@@ -353,12 +353,12 @@ func graderModfile(ctx context.Context, root, built, out string) (string, func()
 	mod, sum := out+".mod", out+".sum"
 	cleanup := func() { _ = os.Remove(mod); _ = os.Remove(sum) }
 	raised := goLineRx.ReplaceAll(src, []byte("go "+strings.TrimPrefix(built, "go")))
-	if err := os.WriteFile(mod, raised, 0o600); err != nil {
+	if err := os.WriteFile(mod, raised, 0o600); err != nil { // #nosec G703 -- mod is beside our own CreateTemp file
 		cleanup()
 		return "", nil
 	}
 	if gs, err := os.ReadFile(strings.TrimSuffix(gomod, ".mod") + ".sum"); err == nil { // #nosec G304 -- the module's own go.sum
-		if err := os.WriteFile(sum, gs, 0o600); err != nil {
+		if err := os.WriteFile(sum, gs, 0o600); err != nil { // #nosec G703 -- sum is beside our own CreateTemp file
 			cleanup()
 			return "", nil
 		}
