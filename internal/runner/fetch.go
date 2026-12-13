@@ -320,26 +320,54 @@ func moduleToolchain(ctx context.Context, root string) (string, error) {
 	return v, nil
 }
 
-// runToolchain is the toolchain govulncheck runs under for the module at root,
-// given built, the toolchain that built it. It is built, except when the
-// module's toolchain line is newer than its go line: go packages type-checks
-// the standard library at the module's language version, which rejects the
-// newer standard library of the toolchain, so govulncheck runs under the go
-// line's release instead (a newer-built govulncheck loads older code).
-func runToolchain(ctx context.Context, root, built string) string {
-	// #nosec G204 -- fixed go subcommand; root is the scan target path
-	cmd := exec.CommandContext(ctx, "go", "-C", root, "list", "-m", "-f", "{{.GoVersion}}")
-	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=auto")
-	out, err := cmd.Output()
-	if err != nil {
-		return built
+// graderModfile makes govulncheck load the module's packages at the language
+// version of built, the toolchain that builds it, when the module's go line is
+// older: go packages type-checks the standard library at the module's language
+// version, which rejects the newer standard library of the toolchain. It writes
+// a copy of the module's go.mod with its go line raised to built (and its
+// go.sum) beside out, and returns the GOFLAGS entry that selects it and a
+// function that removes the copy. When no raise is needed it returns "".
+func graderModfile(ctx context.Context, root, built, out string) (string, func()) {
+	goOut := func(args ...string) string {
+		// #nosec G204 -- fixed go subcommands; root is the scan target path
+		cmd := exec.CommandContext(ctx, "go", append([]string{"-C", root}, args...)...)
+		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=auto")
+		b, err := cmd.Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
 	}
-	line := "go" + strings.TrimSpace(string(out))
+	line := "go" + goOut("list", "-m", "-f", "{{.GoVersion}}")
 	if !goVersionRx.MatchString(line) || strings.Count(line, ".") < 2 || version.Compare(line, built) >= 0 {
-		return built
+		return "", nil
 	}
-	return line
+	gomod := goOut("env", "GOMOD")
+	if gomod == "" || gomod == os.DevNull {
+		return "", nil
+	}
+	src, err := os.ReadFile(gomod) // #nosec G304 -- the scanned module's own go.mod
+	if err != nil {
+		return "", nil
+	}
+	mod, sum := out+".mod", out+".sum"
+	cleanup := func() { _ = os.Remove(mod); _ = os.Remove(sum) }
+	raised := goLineRx.ReplaceAll(src, []byte("go "+strings.TrimPrefix(built, "go")))
+	if err := os.WriteFile(mod, raised, 0o600); err != nil { // #nosec G703 -- mod is beside our own CreateTemp file
+		cleanup()
+		return "", nil
+	}
+	if gs, err := os.ReadFile(strings.TrimSuffix(gomod, ".mod") + ".sum"); err == nil { // #nosec G304 -- the module's own go.sum
+		if err := os.WriteFile(sum, gs, 0o600); err != nil { // #nosec G703 -- sum is beside our own CreateTemp file
+			cleanup()
+			return "", nil
+		}
+	}
+	return "GOFLAGS=-modfile=" + mod, cleanup
 }
+
+// goLineRx is the go directive of a go.mod.
+var goLineRx = regexp.MustCompile(`(?m)^go[ \t]+\S+`)
 
 // goVersionRx is a released toolchain name, which GOTOOLCHAIN accepts and a
 // cache directory name can carry.

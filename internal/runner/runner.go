@@ -186,6 +186,9 @@ func runTool(ctx context.Context, td toolDef, bin, root string, det detect.Resul
 	defer os.Remove(outPath)
 
 	inv := td.invoke(bin, root, outPath, det)
+	if inv.cleanup != nil {
+		defer inv.cleanup()
+	}
 	inv.args = withSkips(td.name, inv.args, ignore)
 	// #nosec G204 -- bin and args come from the internal tool registry + pinned
 	// tools.lock, never from the scanned repo or user input

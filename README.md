@@ -51,7 +51,10 @@ needs the same digests. govulncheck is `go install`ed with the toolchain the
 scanned module selects (its go.mod `toolchain` line), because it type-checks the
 module with the go/types it was built with, and runs under that toolchain, so it
 grades that toolchain's standard library even when the runner sets
-`GOTOOLCHAIN=local`; the Python tools (semgrep, guarddog) are installed with
+`GOTOOLCHAIN=local`. When the module's `go` line is older than that toolchain,
+it loads the module through a copy of go.mod with the `go` line raised to the
+toolchain (`GOFLAGS=-modfile`), so the newer standard library type-checks and the
+advisories graded are the toolchain's; the Python tools (semgrep, guarddog) are installed with
 `uv tool install`. **Runner prerequisites:** `go` and `uv` on `PATH` (the
 shared workflow's `scan` job sets both up).
 
