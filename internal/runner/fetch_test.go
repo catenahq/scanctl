@@ -521,6 +521,24 @@ func TestGovulncheckRunsUnderTheToolchainThatBuiltIt(t *testing.T) {
 	}
 }
 
+// A module whose toolchain line is newer than its go line runs govulncheck
+// under the go line's release; otherwise under the toolchain that built it.
+func TestRunToolchainFollowsTheGoLineWhenTheToolchainLineIsNewer(t *testing.T) {
+	_, built := goModule(t)
+	cases := []struct{ name, gomod, want string }{
+		{"split", "module example.com/m\n\ngo 1.21.0\n\ntoolchain " + built + "\n", "go1.21.0"},
+		{"no patch in go line", "module example.com/m\n\ngo 1.21\n", built},
+		{"same", "module example.com/m\n\ngo " + strings.TrimPrefix(built, "go") + "\n", built},
+	}
+	for _, c := range cases {
+		root := t.TempDir()
+		writeFile(t, root, "go.mod", c.gomod)
+		if got := runToolchain(context.Background(), root, built); got != c.want {
+			t.Errorf("%s: runToolchain = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestGoVersionNamesOnlyReleasedToolchains(t *testing.T) {
 	for _, v := range []string{"go1.27.1", "go1.21", "go1.28rc1"} {
 		if !goVersionRx.MatchString(v) {

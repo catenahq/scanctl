@@ -142,10 +142,11 @@ var registry = []toolDef{
 			}
 			// govulncheck grades the standard library of `go env GOVERSION` and
 			// loads packages with that go. Both run under the toolchain that
-			// built it, the one the module selects (goInstall): under a
+			// built it, the one the module selects (goInstall), unless its
+			// toolchain line is newer than its go line (runToolchain): under a
 			// runner's GOTOOLCHAIN=local, go is whichever comes first on PATH.
 			if bi, err := buildinfo.ReadFile(bin); err == nil {
-				inv.env = []string{"GOTOOLCHAIN=" + bi.GoVersion}
+				inv.env = []string{"GOTOOLCHAIN=" + runToolchain(context.Background(), root, bi.GoVersion)}
 			}
 			return inv
 		},

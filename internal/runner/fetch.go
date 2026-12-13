@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"go/version"
 	"io"
 	"net/http"
 	"os"
@@ -317,6 +318,27 @@ func moduleToolchain(ctx context.Context, root string) (string, error) {
 		return "", fmt.Errorf("go env GOVERSION in %s: unexpected %q", root, v)
 	}
 	return v, nil
+}
+
+// runToolchain is the toolchain govulncheck runs under for the module at root,
+// given built, the toolchain that built it. It is built, except when the
+// module's toolchain line is newer than its go line: go packages type-checks
+// the standard library at the module's language version, which rejects the
+// newer standard library of the toolchain, so govulncheck runs under the go
+// line's release instead (a newer-built govulncheck loads older code).
+func runToolchain(ctx context.Context, root, built string) string {
+	// #nosec G204 -- fixed go subcommand; root is the scan target path
+	cmd := exec.CommandContext(ctx, "go", "-C", root, "list", "-m", "-f", "{{.GoVersion}}")
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=auto")
+	out, err := cmd.Output()
+	if err != nil {
+		return built
+	}
+	line := "go" + strings.TrimSpace(string(out))
+	if !goVersionRx.MatchString(line) || strings.Count(line, ".") < 2 || version.Compare(line, built) >= 0 {
+		return built
+	}
+	return line
 }
 
 // goVersionRx is a released toolchain name, which GOTOOLCHAIN accepts and a
