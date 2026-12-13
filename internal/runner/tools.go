@@ -19,12 +19,13 @@ import (
 // invocation describes how to run a tool: the argv, the working directory
 // (empty = current), variables added to scanctl's environment, and whether the
 // SARIF lands on stdout (captured to the out file) rather than being written by
-// the tool itself.
+// the tool itself. cleanup, when set, removes files the invocation wrote.
 type invocation struct {
 	args        []string
 	workdir     string
 	env         []string
 	stdoutToOut bool
+	cleanup     func()
 }
 
 // toolDef is a single scanner: when it applies, how to fetch it, how to run it.
@@ -142,11 +143,17 @@ var registry = []toolDef{
 			}
 			// govulncheck grades the standard library of `go env GOVERSION` and
 			// loads packages with that go. Both run under the toolchain that
-			// built it, the one the module selects (goInstall), unless its
-			// toolchain line is newer than its go line (runToolchain): under a
+			// built it, the one the module selects (goInstall): under a
 			// runner's GOTOOLCHAIN=local, go is whichever comes first on PATH.
+			// A module whose go line is older than that toolchain is loaded
+			// through a go.mod with the go line raised (graderModfile), so the
+			// newer standard library type-checks.
 			if bi, err := buildinfo.ReadFile(bin); err == nil {
-				inv.env = []string{"GOTOOLCHAIN=" + runToolchain(context.Background(), root, bi.GoVersion)}
+				inv.env = []string{"GOTOOLCHAIN=" + bi.GoVersion}
+				if flags, cleanup := graderModfile(context.Background(), root, bi.GoVersion, out); flags != "" {
+					inv.env = append(inv.env, flags)
+					inv.cleanup = cleanup
+				}
 			}
 			return inv
 		},

@@ -521,20 +521,43 @@ func TestGovulncheckRunsUnderTheToolchainThatBuiltIt(t *testing.T) {
 	}
 }
 
-// A module whose toolchain line is newer than its go line runs govulncheck
-// under the go line's release; otherwise under the toolchain that built it.
-func TestRunToolchainFollowsTheGoLineWhenTheToolchainLineIsNewer(t *testing.T) {
+// A module whose go line is older than the toolchain is loaded through a copy
+// of its go.mod with the go line raised; otherwise nothing is copied.
+func TestGraderModfileRaisesAnOlderGoLine(t *testing.T) {
 	_, built := goModule(t)
-	cases := []struct{ name, gomod, want string }{
-		{"split", "module example.com/m\n\ngo 1.21.0\n\ntoolchain " + built + "\n", "go1.21.0"},
-		{"no patch in go line", "module example.com/m\n\ngo 1.21\n", built},
-		{"same", "module example.com/m\n\ngo " + strings.TrimPrefix(built, "go") + "\n", built},
+	cases := []struct {
+		name, gomod string
+		raised      bool
+	}{
+		{"split", "module example.com/m\n\ngo 1.21.0\n\ntoolchain " + built + "\n", true},
+		{"no patch in go line", "module example.com/m\n\ngo 1.21\n", false},
+		{"same", "module example.com/m\n\ngo " + strings.TrimPrefix(built, "go") + "\n", false},
 	}
 	for _, c := range cases {
 		root := t.TempDir()
 		writeFile(t, root, "go.mod", c.gomod)
-		if got := runToolchain(context.Background(), root, built); got != c.want {
-			t.Errorf("%s: runToolchain = %q, want %q", c.name, got, c.want)
+		out := filepath.Join(t.TempDir(), "out.sarif")
+		flags, cleanup := graderModfile(context.Background(), root, built, out)
+		if (flags != "") != c.raised {
+			t.Errorf("%s: flags = %q, want raised %v", c.name, flags, c.raised)
+			continue
+		}
+		if !c.raised {
+			continue
+		}
+		if want := "GOFLAGS=-modfile=" + out + ".mod"; flags != want {
+			t.Errorf("%s: flags = %q, want %q", c.name, flags, want)
+		}
+		b, err := os.ReadFile(out + ".mod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "go " + strings.TrimPrefix(built, "go") + "\n"; !strings.Contains(string(b), want) {
+			t.Errorf("%s: copy %q lacks %q", c.name, b, want)
+		}
+		cleanup()
+		if _, err := os.Stat(out + ".mod"); err == nil {
+			t.Errorf("%s: cleanup left the copy", c.name)
 		}
 	}
 }
