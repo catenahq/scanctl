@@ -37,12 +37,12 @@ tools:
   gosec:
     repo: securego/gosec
     # renovate: datasource=github-releases depName=securego/gosec
-    version: 2.30.0
+    version: 2.31.0
     sha256:
-      v2.30.0/gosec_2.30.0_linux_amd64.tar.gz: 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb
-      v2.30.0/gosec_2.30.0_linux_arm64.tar.gz: 0867994920453070a5d6a713e35921a3058473e5c3bf777fdd5a2d6f95313fda
-      v2.30.0/gosec_2.30.0_darwin_amd64.tar.gz: 1b10b496954791f4b57448722f0cb93c0fa4aba24e9d286c0459dfde593e0898
-      v2.30.0/gosec_2.30.0_darwin_arm64.tar.gz: cac8c480673fc179798402b6d86efc12b6bcf11c18bcf377fda02cc55846dd97
+      v2.31.0/gosec_2.31.0_linux_amd64.tar.gz: 2b7a0a078ae4a524459181d8eec8fb993a171c6038ffc9c0b3e8d2223f0e5cf0
+      v2.31.0/gosec_2.31.0_linux_arm64.tar.gz: 719f8c98eebda2107dcf1a4f8140468f59e50dee786bd2d0c919b58d7784078f
+      v2.31.0/gosec_2.31.0_darwin_amd64.tar.gz: 648ffc2c2686776619991c4eff244188501f1a037255f6ed0fcc9d026d7ae667
+      v2.31.0/gosec_2.31.0_darwin_arm64.tar.gz: 7204ae488d15f537045421cf8b89b19d3fcdb72f1b1bf7d8c566cd11e1b32a1e
   govulncheck:
     module: golang.org/x/vuln
     # renovate: datasource=go depName=golang.org/x/vuln
